@@ -2,7 +2,7 @@ import { useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import {
   BedDouble, ChefHat, ChevronDown, Cookie, Fuel, House, Printer, Receipt, ShoppingBasket, SquareArrowOutUpRight, Trees, Users,
-  UtensilsCrossed, Wrench, Zap, type LucideIcon,
+  UtensilsCrossed, Wallet, Wrench, Zap, type LucideIcon,
 } from 'lucide-react'
 import { AnimatedNumber } from '../AnimatedNumber'
 import { NewTag } from '../NewMark'
@@ -27,7 +27,7 @@ const ROW = 'grid grid-cols-[minmax(0,max-content)_minmax(40px,1fr)_80px_24px] i
 const AMOUNT = 'font-display font-extrabold tabular-nums inline-block [animation:bp-ready_.45s_cubic-bezier(.34,1.56,.64,1)]'
 
 const placeIcon = (label: string): LucideIcon =>
-  label === 'Rooms' ? BedDouble : label === 'Restaurant' ? UtensilsCrossed : label === 'Catering' ? ChefHat : /house|exclusive/i.test(label) ? House : Trees
+  label === 'Rooms' ? BedDouble : label === 'Restaurant' ? UtensilsCrossed : label === 'Catering' ? ChefHat : label === 'Other income' ? Wallet : /house|exclusive/i.test(label) ? House : Trees
 const LINE_ICONS: Record<string, LucideIcon> = {
   'Salaries & wages': Users, 'Restaurant expenses': ShoppingBasket, 'Catering expense': ChefHat, 'Repair & maintenance': Wrench,
   'Gasoline': Fuel, 'Light & water': Zap, 'Operational expense (snacks)': Cookie,

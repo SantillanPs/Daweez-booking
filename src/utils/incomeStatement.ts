@@ -86,7 +86,11 @@ export function buildIncomeStatement({ from, to, payments, bookings, venues, exp
   const list = (key: string, p: DatedMoneyIn, amount = p.amount) => listed.set(key, [...(listed.get(key) || []), { ...p, amount }])
   const add = (key: string, n: number, p: DatedMoneyIn) => { take.set(key, (take.get(key) || 0) + n); list(key, p, n) }
   ;[...payments].sort((a, b) => (a.paidAt || a.day).localeCompare(b.paidAt || b.day)).forEach(p => {
-    if (p.slip) return within(p.day) && !p.cancelled && add('food', p.amount, p)
+    // Money in written by hand with nothing linked (a slip with no line, `handSale` plain) is not a restaurant
+    // sale just because it is kept as a slip (Sebastian, 2026-12-01: "why does restaurant have gazebo and
+    // vacation house?"). It is Other income, unless its note says it was the restaurant's ("Resto Sales #…").
+    const unlinked = p.slip && p.hand && !p.purpose && !/resto|restaurant/i.test(p.who)
+    if (p.slip) return within(p.day) && !p.cancelled && add(unlinked ? 'other' : 'food', p.amount, p)
     const booking = p.bookingId ? byId.get(p.bookingId) : undefined
     const venue = booking && !booking.room_id ? booking.venue_id : undefined
     const place = normalizeVenueId(venue) || 'rooms'
@@ -117,6 +121,8 @@ export function buildIncomeStatement({ from, to, payments, bookings, venues, exp
     ...ordered.filter(v => VENUE_ORDER.includes(v.id) || take.get(v.id)).map(v => line(v.name, v.id)),
     line('Restaurant', 'food'),
     line('Catering', 'catering'),
+    // shown only in a period that has some
+    ...(take.get('other') ? [line('Other income', 'other')] : []),
   ]
 
   const nameOf = (id: string) => categories.find(c => c.id === id)?.name || 'Other'
