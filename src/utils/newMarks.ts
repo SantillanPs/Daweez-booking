@@ -25,6 +25,8 @@ export const NEW_FEATURES: NewFeature[] = [
   { id: 'request-pay-day', since: '2026-11-26' },
   // The bill's Breakfast dates: each morning is tapped on or off, so a stay can skip a day (`MorningPick`).
   { id: 'breakfast-mornings', since: '2026-11-23' },
+  // The bill's Breakfast dates: each morning is tapped on or off, so a stay can skip a day (`MorningPick`).
+  { id: 'breakfast-mornings', since: '2026-11-23' },
   // Catering on a venue's bill: "+ Catering" writes a meal as heads × a price a head, under its own band (`AddCatering`).
   { id: 'catering', since: '2026-11-21' },
   // Pay later: the restaurant's Send bill can put a bill on the front desk's list under a name (`BillPicker`),
@@ -51,8 +53,10 @@ export const NEW_FEATURES: NewFeature[] = [
   // Cash Flow → Money out: one line each on Money in's columns, sorted by Time, Item, For or Amount from its headings
   // (`DayMoney`; For keeps a category together and puts it in front). Took over the ledger's own tag the same day.
   { id: 'money-out-sort', since: '2026-11-14' },
-  // Cash Flow → Money out: an expense ticked "Not from hotel cash" does not come off the cash on hand (`OutsideSwitch`).
+  // Cash Flow → Money out: an expense ticked "Not from daily cash flow" does not come off the cash on hand (`OutsideSwitch`).
   { id: 'expense-outside', since: '2026-11-14' },
+  // Cash Flow → Money out: the expense line's pill shows what comes off the cash on hand, and the totals follow the line as it is typed (`OutsideSwitch`).
+  { id: 'expense-cash-pill', since: '2026-11-23' },
   // Inventory: the logbook, Kitchen and Hotel books, stock in from the receipt, amounts typed over as the check (`InventoryBook`).
   { id: 'inventory-logbook', since: '2026-11-14' },
   // Cash Flow → Money out: the expense line's pill shows what comes off the cash on hand, and the totals follow the line as it is typed (`OutsideSwitch`).

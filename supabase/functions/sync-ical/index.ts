@@ -114,7 +114,11 @@ serve(async (req) => {
         const refOf = (evt: Record<string, string>) => `${prefix}${evt.start}|${evt.end}`
         // A stay already over needs nothing from anyone, and a link may drop it at any time.
         const today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10)
-        const events = parseiCal(icsString).filter(evt => evt.start < evt.end && evt.end > today)
+        // Airbnb sends a guest's stay as "Reserved" and a closed day as "Airbnb (Not available)": its link
+        // always closes the day after its 12-month window, a day that moves on daily (seen 2026-11-18). Read
+        // as stays, every room would gain a nameless guest a year out each day, and yesterday's would ask "gone".
+        const events = parseiCal(icsString).filter(evt => evt.start < evt.end && evt.end > today
+          && !(channel === 'airbnb' && /not available/i.test(evt.summary ?? '')))
         const onLink = new Set(events.map(refOf))
 
         // 3. What this link has already put on the calendar, wherever the desk has moved it since,
