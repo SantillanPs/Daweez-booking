@@ -509,4 +509,148 @@
     & .tick path { stroke-dashoffset: 0 }
     & .ring .fg { stroke-dashoffset: var(--to) }
   }
+
+  /* ---- the hero, mock C (Sebastian, 2026-12-01): a kicker, the headline in two weights rising word by word, a gold stroke under "home." ---- */
+  & .ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none }
+  @keyframes dw-w { from { opacity: 0; transform: translateY(22px) } }
+  & .hero .kick { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--gold); animation: dw-fade .8s both }
+  & .hero .kick::before { content: ""; width: 28px; height: 2px; background: var(--gold) }
+  & .hero h1.ww { animation: none; max-width: 14ch; margin-top: 14px; line-height: 1 }
+  & .ww .lt { display: block; font-weight: 500; opacity: .92 }
+  & .ww .hv { font-weight: 800 }
+  & .ww .w { display: inline-block; animation: dw-w .7s var(--ease) both }
+  & .ww .u { position: relative; color: var(--gold) }
+  & .ww .u svg { position: absolute; left: -2%; width: 104%; bottom: -.14em; height: .24em; overflow: visible }
+  & .ww .u path { fill: none; stroke: var(--gold); stroke-width: 5; stroke-linecap: round; stroke-dasharray: 240; stroke-dashoffset: 240; animation: dw-draw .9s 1.05s var(--ease) forwards }
+  & .hrow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 20px }
+  & .hrow .from { display: inline-flex; align-items: baseline; gap: 6px; font-size: 15px; font-weight: 600; animation: dw-rise .8s .9s var(--ease) both }
+  & .hrow .from b { font: 800 26px var(--display); color: var(--gold) }
+  & .hrow .chat { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; color: #fff; text-decoration: none; border: 1px solid rgba(255,255,255,.35); border-radius: 99px; padding: 8px 14px; animation: dw-rise .8s 1s var(--ease) both; transition: background .2s, transform .15s }
+  & .hrow .chat:hover { background: rgba(255,255,255,.12) }
+  & .hrow .chat:active { transform: scale(.96) }
+
+  /* ---- the kinds of reservation: each its own colour and icon, here and on Reserve's tabs ---- */
+  & .k-rooms { --c: var(--ink) } & .k-venues { --c: var(--green) } & .k-short { --c: #2E6A9E } & .k-exclusive { --c: var(--gold-ink) }
+  & .kstrip { display: grid; grid-template-columns: 1fr 2fr 1fr 1fr; gap: 22px; margin-top: 40px }
+  @media (max-width: 1040px) { & .kstrip { grid-template-columns: 1fr 1fr } & .kgrp.two { grid-column: 1/-1 } }
+  @media (max-width: 560px) { & .kstrip { grid-template-columns: 1fr } }
+  & .kgrp { display: grid; gap: 12px; align-content: start; animation: dw-rise .7s .45s var(--ease) both }
+  & .kh { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; border-top: 3px solid var(--c); padding-top: 10px; color: var(--c); font-weight: 800; font-size: 13px; letter-spacing: .12em; text-transform: uppercase }
+  & .kh small { margin-left: auto; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--ink2); font-size: 13px }
+  & .ktiles { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 12px }
+  & .ktile { display: grid; gap: 4px; color: inherit; text-decoration: none; transition: transform .16s ease-out }
+  & .ktile:active { transform: scale(.98) }
+  & .kph { overflow: hidden; border-radius: 12px; aspect-ratio: 4/3; background: var(--gold-soft); margin-bottom: 4px }
+  & .kph img { width: 100%; height: 100%; object-fit: cover; transition: transform .5s var(--ease) }
+  @media (hover: hover) and (pointer: fine) { & .ktile:hover img { transform: scale(1.05) } }
+  & .k-exclusive .kph { outline: 2px solid var(--gold); outline-offset: -2px }
+  & .ktile b { font: 700 16px var(--display) }
+  & .ktile small { font-size: 13px; color: var(--ink2); font-weight: 600 }
+  & .k-exclusive .ktile small { color: var(--gold-ink) }
+
+  /* ---- Reserve (?book=): dates and tabs stay on top, the list beside Your stay ---- */
+  & .bk { animation: dw-fade .35s var(--ease) both; min-height: 100dvh }
+  & .bk-top { position: sticky; top: 0; z-index: 30; background: rgba(255,255,255,.95); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line) }
+  & .bk-nav { display: flex; align-items: center; gap: 14px; height: 60px }
+  & .bk-nav .brand { color: var(--ink) }
+  & .bk-nav h1 { font-size: 18px; font-weight: 700; margin-right: auto; color: var(--ink2) }
+  & .bk-nav h1::before { content: "/"; margin-right: 12px; color: var(--line) }
+  & .bk-back { border: 0; background: none; font-weight: 700; font-size: 14px; color: var(--ink2); display: flex; gap: 6px; align-items: center; min-height: 44px; padding: 0 }
+  & .bk-back:hover { color: var(--ink) }
+  @media (max-width: 480px) { & .bk-nav h1 { display: none } & .bk-nav .brand { margin-right: auto } }
+  & .bk-dates { display: flex; align-items: center; gap: 10px; padding-bottom: 12px; flex-wrap: wrap }
+  & .bk-dp { display: flex; align-items: center; gap: 8px; background: var(--sand); border-radius: 99px; padding: 6px 14px; cursor: pointer; transition: background .2s }
+  & .bk-dp:hover { background: var(--gold-soft) }
+  & .bk-dp small { font-size: 11px; letter-spacing: .06em; color: var(--ink2); font-weight: 700 }
+  & .bk-dp input { border: 0; background: none; font-weight: 700; font-size: 16px; outline: none; width: 140px; cursor: pointer }
+  & .bk-n { font-size: 14px; color: var(--ink2); font-weight: 600; animation: dw-fade .25s backwards }
+  & .bk-n b { color: var(--ink) }
+  @media (max-width: 480px) { & .bk-dp small { display: none } & .bk-dp input { width: 124px } }
+  & .bk-tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; border-top: 1px solid var(--line) }
+  & .bk-tab { position: relative; border: 0; background: none; padding: 14px 12px; font-weight: 700; font-size: 15px; color: var(--ink2); white-space: nowrap; display: flex; gap: 6px; align-items: center; transition: color .2s }
+  & .bk-tab[aria-selected="true"] { color: var(--c) }
+  & .bk-tab small { font-size: 12px; background: var(--sand); border-radius: 99px; padding: 1px 7px; color: var(--ink2) }
+  & .bk-tab::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 3px; border-radius: 3px; background: var(--c); transform: scaleX(0); transition: transform .3s var(--ease) }
+  & .bk-tab[aria-selected="true"]::after { transform: none }
+  & .bk-body { display: grid; grid-template-columns: 1fr 320px; gap: 28px; padding-top: 22px; padding-bottom: 60px; align-items: start }
+  @media (max-width: 900px) { & .bk-body { grid-template-columns: 1fr; padding-bottom: 120px } & .bk-stay { display: none !important } }
+  & .bk-list { min-width: 0; animation: dw-in .35s var(--ease) both }
+  & .bk-chips { margin-bottom: 16px }
+  & .bk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 24px 18px }
+  & .bk-card { display: grid; align-content: start; animation: dw-rise .5s var(--ease) both; min-width: 0 }
+  & .bk-ph { position: relative; overflow: hidden; border-radius: 12px; aspect-ratio: 4/3; background: var(--gold-soft); transition: outline-color .2s }
+  & .bk-ph img { width: 100%; height: 100%; object-fit: cover; transition: transform .5s var(--ease), filter .3s }
+  @media (hover: hover) and (pointer: fine) { & .bk-card:not(.taken):hover .bk-ph img { transform: scale(1.04) } }
+  & .bk-card.picked .bk-ph, & .bk-whole.picked .bk-ph { outline: 3px solid var(--gold); outline-offset: -3px }
+  & .bk-card.taken .bk-ph img { filter: grayscale(.7) brightness(.85) }
+  & .bk-no { position: absolute; left: 10px; top: 10px; background: #fff; border-radius: 99px; padding: 4px 10px; font: 800 13px var(--display) }
+  & .bk-st { position: absolute; right: 10px; top: 10px; border-radius: 99px; padding: 4px 10px; font-weight: 700; font-size: 12px; background: var(--red); color: #fff; animation: dw-fade .25s backwards }
+  & .bk-st.free { background: var(--green) }
+  & .bk-pics { position: absolute; left: 10px; bottom: 10px; display: inline-flex; gap: 5px; align-items: center; border: 0; background: rgba(28,28,28,.72); color: #fff; border-radius: 99px; padding: 5px 10px; font-size: 12px; font-weight: 700; min-height: 32px }
+  & .bk-pics svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2 }
+  & .bk-card h3, & .bk-whole h3 { font-size: 18px; margin-top: 10px }
+  & .bk-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--ink2); font-size: 13px; font-weight: 600; margin-top: 4px }
+  & .bk-meta span { display: inline-flex; gap: 4px; align-items: center }
+  & .bk-meta svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+  & .bk-has { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px }
+  & .bk-has span { font-size: 12px; font-weight: 600; background: var(--sand); border-radius: 99px; padding: 3px 9px; color: var(--ink2) }
+  & .bk-kinds { display: grid; gap: 6px; margin-top: 10px }
+  & .bk-kind { display: flex; justify-content: space-between; align-items: center; gap: 8px; border: 1.5px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #fff; text-align: left; transition: border-color .2s, background .2s, transform .16s ease-out }
+  & .bk-kind:active { transform: scale(.98) }
+  & .bk-kind b { font-size: 14px; display: block }
+  & .bk-kind small { display: block; font-size: 12px; color: var(--ink2); font-weight: 600 }
+  & .bk-kind em { font: 800 15px var(--display); font-style: normal }
+  & .bk-kind[aria-pressed="true"] { border-color: var(--gold); background: var(--gold-soft) }
+  & .bk-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px }
+  & .bk-pr b { font: 800 20px var(--display) }
+  & .bk-pr span { font-size: 13px; color: var(--ink2); font-weight: 600 }
+  @keyframes dw-tick { 40% { transform: scale(1.25) } }
+  & .bk-add { border: 1.5px solid var(--ink); background: #fff; color: var(--ink); border-radius: 99px; padding: 0 16px; font-weight: 700; font-size: 14px; display: inline-flex; gap: 6px; align-items: center; min-height: 44px; text-decoration: none; transition: background .2s, color .2s, transform .15s; flex: none }
+  & .bk-add:active { transform: scale(.95) }
+  & .bk-add.on { background: var(--ink); color: #fff }
+  & .bk-add.on .ic { animation: dw-tick .35s var(--ease) }
+  & .bk-move { border: 0; background: none; padding: 0; text-align: right; font-size: 13px; font-weight: 700; min-height: 44px }
+  & .bk-move span { display: block; color: var(--gold-ink); transition: transform .2s var(--ease) }
+  & .bk-move:hover span { transform: translateX(3px) }
+  & .bk-walk { display: flex; gap: 12px; align-items: flex-start; border-left: 3px solid var(--c); background: var(--sand); border-radius: 0 12px 12px 0; padding: 12px 14px; margin-bottom: 16px; color: var(--c) }
+  & .bk-walk .ic { margin-top: 3px }
+  & .bk-walk b { display: block; color: var(--ink) }
+  & .bk-walk span { font-size: 14px; color: var(--ink2) }
+  & .bk-whole { display: grid; grid-template-columns: 1.3fr 1fr; gap: 22px; align-items: start }
+  & .bk-whole .bk-ph { aspect-ratio: 16/10; border-radius: 14px }
+  & .bk-whole h3 { font-size: 30px; margin-top: 6px }
+  & .bk-whole p { margin-top: 6px }
+  & .bk-seal { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; font-weight: 800; color: var(--gold-ink) }
+  @media (max-width: 1100px) { & .bk-whole { grid-template-columns: 1fr; max-width: 560px } }
+
+  /* Your stay: beside the list on a PC, a dark bar along the bottom on a phone */
+  & .bk-stay { position: sticky; top: 176px; border: 1px solid var(--line); border-radius: 16px; padding: 18px; display: grid; gap: 12px; background: #fff }
+  & .bk-stay h3 { font-size: 18px }
+  & .bk-when { font-size: 13px; color: var(--ink2); font-weight: 600 }
+  & .bk-stay ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px }
+  & .bk-stay li { display: grid; grid-template-columns: 44px 1fr auto; gap: 10px; align-items: center; animation: dw-in .35s var(--ease) both }
+  & .bk-stay li img, & .bk-ph0 { width: 44px; height: 44px; border-radius: 8px; object-fit: cover; background: var(--gold-soft) }
+  & .bk-stay li b { font-size: 14px; display: block }
+  & .bk-stay li small { font-size: 12px; color: var(--ink2); font-weight: 600 }
+  & .bk-stay li button { border: 0; background: none; color: var(--ink2); padding: 0; border-radius: 8px; width: 44px; height: 44px; display: grid; place-items: center }
+  & .bk-stay li button:hover { background: var(--sand); color: var(--ink) }
+  & .bk-nothing { font-size: 14px; color: var(--ink2); text-align: center; padding: 16px 0; border: 1.5px dashed var(--line); border-radius: 12px }
+  & .bk-tot { display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid var(--line); padding-top: 12px; font-weight: 700 }
+  & .bk-tot b { font: 800 24px var(--display) }
+  & .bk-tot small { display: block; font-size: 12px; color: var(--gold-ink) }
+  & .bk-go { border: 0; border-radius: 12px; background: var(--ink); color: #fff; font-weight: 700; font-size: 16px; padding: 15px; transition: transform .15s }
+  & .bk-go:active { transform: scale(.98) }
+  & .bk-steps { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--ink2); font-weight: 700 }
+  & .bk-steps span::after { content: "→"; margin-left: 6px; opacity: .5 }
+  & .bk-steps span:last-child::after { content: "" }
+  & .bk-steps .now { color: var(--ink) }
+  & .bk-dock { display: none }
+  @media (max-width: 900px) {
+    & .bk-dock { display: flex; position: fixed; z-index: 35; left: 10px; right: 10px; bottom: max(10px, env(safe-area-inset-bottom, 0px)); background: var(--ink); color: #fff; border-radius: 16px; padding: 10px 10px 10px 16px; align-items: center; gap: 10px; transform: translateY(140%); transition: transform .4s var(--ease); box-shadow: 0 12px 30px rgba(0,0,0,.3) }
+    & .bk-dock.on { transform: none }
+    & .bk-dock div { flex: 1; font-size: 13px; font-weight: 600 }
+    & .bk-dock div b { display: block; font: 800 18px var(--display) }
+    & .bk-dock button { border: 0; border-radius: 12px; background: var(--gold); color: var(--ink); font-weight: 700; padding: 0 18px; min-height: 44px; transition: transform .15s }
+    & .bk-dock button:active { transform: scale(.96) }
+  }
 }
