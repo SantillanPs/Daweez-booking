@@ -16,6 +16,9 @@ export interface NewFeature {
  * feature wears `<NewTag id=… />` and calls `markSeen(id)` when tapped.
  */
 export const NEW_FEATURES: NewFeature[] = [
+  // The calendar's bar on one day: Morning and Afternoon both written, the picked one filled; Block and
+  // Log old booking behind ⋯ (the "Short stay" mock, option A).
+  { id: 'short-stay-halves', since: '2026-12-02' },
   // A booking request: the money is found first (the last 4 of its reference), then Confirm & book books it at once, Confirm on this booking
   // joins a booking the desk already made, and Confirm only tells the guest without booking (`RequestPanel`).
   { id: 'request-confirm', since: '2026-11-27' },

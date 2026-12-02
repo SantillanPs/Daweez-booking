@@ -427,8 +427,13 @@ export const TimelineCell = React.memo(
     // the first day (in from 2 PM) to the MORNING of the last (out by 12 PM), so on a day
     // that is still whole they take only the half that belongs to the stay.
     const whole = !halfOf
-    // A half cell says which half was tapped; a whole day leaves it to the pick (2026-10-25).
-    const tap = () => onCellClick(id, type, date, halfOf === 'left' ? 0 : halfOf === 'right' ? 1 : undefined)
+    // A half cell says which half was tapped. A whole day says it too, from which side of it
+    // was tapped: it used to leave it to the pick, which always took the afternoon, so the
+    // morning could not be tapped (Sebastian, 2026-12-02).
+    const tap = (e: React.MouseEvent<HTMLElement>) => {
+      const r = e.currentTarget.getBoundingClientRect()
+      onCellClick(id, type, date, halfOf === 'left' ? 0 : halfOf === 'right' ? 1 : e.clientX < r.left + r.width / 2 ? 0 : 1)
+    }
 
     if (isCheckIn) {
       return (
