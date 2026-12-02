@@ -1,5 +1,5 @@
 import React from 'react'
-import { Ban, Coffee, FilePlus, House, LogIn, LogOut, Plus, WifiOff } from 'lucide-react'
+import { Ban, Coffee, FilePlus, House, LogIn, LogOut, MoreHorizontal, Plus, WifiOff, X } from 'lucide-react'
 import { Booking, PartnerDeal, Room, Venue } from '../../types/booking'
 import { AskCup } from './BreakfastParts'
 import { isBilledToAgency } from '../../utils/bookingMoney'
@@ -147,6 +147,17 @@ function SelectionBar({ scrollRef, barAnchor, timelineSelection, groupSelection,
   // which pick — picking another day or room puts the chip back.
   const [pricing, setPricing] = React.useState<{ h: number; pick: string } | null>(null)
   const pick = barAnchor ? barAnchor.unitId + barAnchor.iso : ''
+  // Block and Log old booking wait behind the bar's ⋯ (the "Short stay" mock, option A, 2026-12-02:
+  // "make this a bit less cluttered"). It shuts on a tap anywhere else, and on another pick.
+  const [moreFor, setMoreFor] = React.useState<string | null>(null)
+  const moreOpen = moreFor === pick
+  const setMoreOpen = (open: boolean) => setMoreFor(open ? pick : null)
+  React.useEffect(() => {
+    if (!moreOpen) return
+    const shut = (e: PointerEvent) => { if (!barRef.current?.contains(e.target as Node)) setMoreFor(null) }
+    document.addEventListener('pointerdown', shut)
+    return () => document.removeEventListener('pointerdown', shut)
+  }, [moreOpen])
   const { updateRoomHourPrices } = useDashboardData()
   const placeBar = React.useCallback(() => {
     const scroller = scrollRef.current
@@ -271,19 +282,25 @@ function SelectionBar({ scrollRef, barAnchor, timelineSelection, groupSelection,
         </span>
       )}
 
-      {/* A single day is HALF a day for a short stay (the free-half mock, 2026-10-25): which
-          half, popping when it changes, and a tap moves it when the other half is free too. */}
-      {single && (single.open[0] && single.open[1] ? (
-        <button type="button" key={single.half} onClick={() => onPickHalf(single.half ? 0 : 1)}
-          title={'Tap for the ' + (single.half ? 'morning' : 'afternoon')}
-          className="bp-up shrink-0 h-5 px-2 rounded-full bg-ink-900 hover:bg-ink-700 text-white text-[12px] font-bold leading-5 transition-[background-color,transform] active:scale-90 cursor-pointer">
-          {single.half ? 'Afternoon' : 'Morning'}
-        </button>
-      ) : (
-        <span key={single.half} className="bp-up shrink-0 h-5 px-2 rounded-full bg-ink-900 text-white text-[12px] font-bold leading-5">
-          {single.half ? 'Afternoon' : 'Morning'}
+      {/* A single day is HALF a day for a short stay (the free-half mock, 2026-10-25). Both
+          halves are written, the picked one filled, and the fill slides to the other on a tap
+          (the "Short stay" mock, option A, 2026-12-02: the one black word read as a label, and
+          even Sebastian never knew it was a button). A half that is taken is struck through.
+          Only where there are hours to sell: the half means nothing to a night. */}
+      {single && chips.length > 0 && (
+        <span role="group" aria-label="Which half of the day" className="relative shrink-0 grid grid-cols-2 p-[3px] rounded-full bg-softbg">
+          <span aria-hidden="true" className={'absolute top-[3px] bottom-[3px] left-[3px] w-[calc(50%-3px)] rounded-full bg-ink-900 transition-transform duration-300 ease-[cubic-bezier(0.3,1.25,0.4,1)] motion-reduce:transition-none ' + (single.half ? 'translate-x-full' : 'translate-x-0')} />
+          {([0, 1] as const).map(h => (
+            <button key={h} type="button" disabled={!single.open[h]} aria-pressed={single.half === h}
+              onClick={() => { markSeen('short-stay-halves'); onPickHalf(h) }}
+              className={'relative h-6 px-2.5 rounded-full text-[12px] font-bold transition-colors duration-200 disabled:line-through disabled:opacity-50 enabled:cursor-pointer ' +
+                (single.half === h ? 'text-white' : 'text-muted enabled:hover:text-main')}>
+              {h ? 'Afternoon' : 'Morning'}
+            </button>
+          ))}
+          <NewTag id="short-stay-halves" />
         </span>
-      ))}
+      )}
 
       {hasRange ? (
         <>
@@ -325,7 +342,8 @@ function SelectionBar({ scrollRef, barAnchor, timelineSelection, groupSelection,
                   : 'No ' + label + ' price for ' + unitName + ' yet — tap to set it'}
                 className={'shrink-0 inline-flex items-center gap-1 h-7 px-3 rounded-full border text-[13px] font-bold text-brand-text hover:bg-gold-100 hover:border-gold-400 transition-[background-color,border-color,transform] duration-200 active:scale-90 cursor-pointer ' +
                   (sellable ? 'border-soft' : 'border-dashed border-gold-400')}>
-                {label}{h >= 12 && <span className="font-semibold text-muted">· {single?.half ? 'into the night' : 'all day'}</span>}
+                {/* "into the night" / "all day" is in the tooltip: the bar is short (option A). */}
+                {label}
                 {!sellable && <span className="font-semibold text-muted">· ₱?</span>}
               </button>
             )
@@ -336,35 +354,39 @@ function SelectionBar({ scrollRef, barAnchor, timelineSelection, groupSelection,
         )
       )}
 
-      {/* Block the dates that are picked — ONE icon, the same on a single day
-          and on a range (the owner's ruling, 2026-09: the words were noise).
-          It opens a small pane that only asks why; the room and dates come
-          from the pick. Blocking is no longer a mode of the booking form. */}
-      {overnight && <button type="button" onClick={onBlockDates}
-        title="Block these dates — cleaning, maintenance or owner use"
-        aria-label="Block these dates"
-        className="shrink-0 inline-flex items-center justify-center w-7 h-7 rounded-full border border-gold-400 text-brand-text hover:bg-gold-100 transition-colors active:scale-95 cursor-pointer">
-        <Ban className="w-3.5 h-3.5" />
-      </button>}
-
-      {/* Log old booking — **now its only entrance** (the owner, 2026-09-29:
-          the toolbar's copy was removed as a duplicate). It is offered by the
-          same pick that fills its dates in, beside the other things the desk
-          can do with those dates. */}
-      <button type="button" onClick={onLogOldBooking}
-        title="Log an old paper booking for these dates"
-        aria-label="Log old booking"
-        className="shrink-0 inline-flex items-center justify-center w-7 h-7 rounded-full border border-soft text-muted hover:text-main hover:border-gold-400 transition-colors active:scale-95 cursor-pointer">
-        <FilePlus className="w-3.5 h-3.5" />
-      </button>
+      {/* Since option A of the "Short stay" mock (2026-12-02) Block and Log old booking wait
+          behind one quiet ⋯, and Cancel is an ✕: the bar was too full. Block opens a small
+          pane that only asks why; the room and dates come from the pick. Log old booking has
+          no other entrance (the owner, 2026-09-29: the toolbar's copy was a duplicate). */}
+      <span className="relative shrink-0 inline-flex">
+        <button type="button" onClick={() => setMoreOpen(!moreOpen)}
+          aria-label="More" aria-expanded={moreOpen} data-track="calendar bar: more"
+          className={'inline-flex items-center justify-center w-7 h-7 rounded-full text-muted hover:text-main hover:bg-softbg transition-[background-color,color,transform] active:scale-90 cursor-pointer ' + (moreOpen ? 'bg-softbg text-main' : '')}>
+          <MoreHorizontal className="w-4 h-4" />
+        </button>
+        {moreOpen && (
+          <span className="bp-up absolute top-full right-0 mt-1.5 z-10 flex flex-col min-w-[180px] p-1 rounded-xl bg-card border border-soft shadow-softLg origin-top-right">
+            {overnight && <button type="button" onClick={() => { setMoreOpen(false); onBlockDates() }}
+              title="Block these dates — cleaning, maintenance or owner use"
+              className="flex items-center gap-2 h-9 px-2.5 rounded-lg text-left text-[13px] font-semibold text-main hover:bg-softbg transition-colors cursor-pointer">
+              <Ban className="w-3.5 h-3.5 text-brand-text" /> Block these dates
+            </button>}
+            <button type="button" onClick={() => { setMoreOpen(false); onLogOldBooking() }}
+              title="Log an old paper booking for these dates"
+              className="flex items-center gap-2 h-9 px-2.5 rounded-lg text-left text-[13px] font-semibold text-main hover:bg-softbg transition-colors cursor-pointer">
+              <FilePlus className="w-3.5 h-3.5 text-muted" /> Log old booking
+            </button>
+          </span>
+        )}
+      </span>
 
       {/* Clears whatever was picked — a single day AND a finished range,
           which is why it goes through the caller: the first version only
           cleared the single day, so Cancel did nothing on a range. */}
       <button type="button" onClick={onClearSelection}
-        title="Clear the selection"
-        className="shrink-0 h-7 px-3 rounded-full text-[13px] font-semibold text-muted hover:text-main hover:bg-softbg transition-colors cursor-pointer">
-        Cancel
+        title="Clear the selection" aria-label="Cancel"
+        className="shrink-0 inline-flex items-center justify-center w-7 h-7 rounded-full text-muted hover:text-main hover:bg-softbg transition-[background-color,color,transform] active:scale-90 cursor-pointer">
+        <X className="w-4 h-4" />
       </button>
     </div>
   )
