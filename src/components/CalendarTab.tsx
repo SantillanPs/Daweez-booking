@@ -607,7 +607,6 @@ export function CalendarTab() {
 
   const clearSelection = useCallback(() => { setTimelineSelection(null); setGroupSelection(null) }, [])
   /** The bar's Morning / Afternoon: which half of the picked day a short stay takes. */
-  const pickHalf = useCallback((half: 0 | 1) => setTimelineSelection(s => (s ? { ...s, half } : s)), [])
   const askBreakfast = useCallback((b: Booking) => setBreakfastForId(b.id), [])
 
   const fmtBlockDate = shortDay
@@ -663,7 +662,6 @@ export function CalendarTab() {
           onLogOldBooking={openLogOldBooking}
           onNewShortStay={confirmShortStay}
           onClearSelection={clearSelection}
-          onPickHalf={pickHalf}
           breakfastToAsk={breakfastToAsk}
           onBreakfast={askBreakfast}
           breakfastReady={breakfastReady}

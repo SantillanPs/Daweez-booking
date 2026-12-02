@@ -5,8 +5,10 @@ import { paymentKind, paymentMethodLabel } from '../../utils/paymentMethod'
 import { receiptNumberFor, paymentBreakdown } from '../../utils/receiptNumber'
 import { formatRoomNumbers } from '../../utils/roomNumbers'
 import { fmtDay } from './receiptText'
+import { clockLabel, shortStayIn } from '../../utils/shortStay'
 import { guestEmailOf } from '../../utils/emailDocument'
-import { EmailBar, EmailButton } from './EmailBar'
+import { EmailBar, EmailButton } from './EmailBar'
+
 import { peso } from '../../utils/helpers'
 
 interface PaymentReceiptDocumentProps {
@@ -144,7 +146,7 @@ export function PaymentReceiptDocument({ booking, record, rooms, venues, onClose
           <SlipRow label={unitTitle} value={unitLabel} />
           {/* A short stay says WHICH day and HOW LONG, so the slip the guest keeps proves
               what was bought — "Room Accommodation" alone could be 3 hours or a night. */}
-          {booking.stay_hours ? <SlipRow label="Stay" value={fmtDay(booking.check_in) + ' · ' + booking.stay_hours + ' hours'} /> : null}
+          {booking.stay_hours ? <SlipRow label="Stay" value={fmtDay(booking.check_in) + ' · ' + (shortStayIn(booking) ? clockLabel(new Date(shortStayIn(booking)!)) + ' · ' : '') + booking.stay_hours + ' hours'} /> : null}
           <SlipRow label="For" value={record.purpose || ''} />
           <SlipRow label="Order slip" value={slipNumbers} />
           <SlipRow label="Paid by" value={methodLabel} />

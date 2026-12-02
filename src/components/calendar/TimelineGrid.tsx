@@ -66,8 +66,6 @@ interface TimelineGridProps {
   onNewShortStay: (hours: number) => void
   /** Clears whatever is picked — a single day AND a finished range. */
   onClearSelection: () => void
-  /** Moves a single pick to the morning or the afternoon of its day. */
-  onPickHalf: (half: 0 | 1) => void
   /** The guest to ask about breakfast this morning, per room id — only the rooms that have
    *  breakfast today and have not been asked yet. */
   breakfastToAsk?: Record<string, Booking>
@@ -128,7 +126,7 @@ type BarAnchor = { unitId: string; iso: string; outIso: string }
  * again — four times a click, which the desk felt as a delay on every tap (Sebastian,
  * 2026-10-16: "when I click on a cell in the calendar there's a short delay").
  */
-function SelectionBar({ scrollRef, barAnchor, timelineSelection, groupSelection, selectionName, rooms, venues, barRoom, onNewBooking, onBlockDates, onLogOldBooking, onNewShortStay, onClearSelection, onPickHalf }: {
+function SelectionBar({ scrollRef, barAnchor, timelineSelection, groupSelection, selectionName, rooms, venues, barRoom, onNewBooking, onBlockDates, onLogOldBooking, onNewShortStay, onClearSelection }: {
   scrollRef: React.RefObject<HTMLDivElement | null>
   barAnchor: BarAnchor | null
   timelineSelection: TimelineGridProps['timelineSelection']
@@ -138,7 +136,7 @@ function SelectionBar({ scrollRef, barAnchor, timelineSelection, groupSelection,
   venues: Venue[]
   barRoom: Room | null
   /** What is booked under the Exclusive being picked. */
-} & Pick<TimelineGridProps, 'onNewBooking' | 'onBlockDates' | 'onLogOldBooking' | 'onNewShortStay' | 'onClearSelection' | 'onPickHalf'>) {
+} & Pick<TimelineGridProps, 'onNewBooking' | 'onBlockDates' | 'onLogOldBooking' | 'onNewShortStay' | 'onClearSelection'>) {
   // Where the bar goes: the middle of the picked dates, its row, how wide it is, and how far
   // left and right it may reach. The width is the bar's own, read back once it is on screen.
   const [barPos, setBarPos] = React.useState<{ center: number; top: number; width: number; minLeft: number; maxRight: number } | null>(null)
@@ -282,26 +280,9 @@ function SelectionBar({ scrollRef, barAnchor, timelineSelection, groupSelection,
         </span>
       )}
 
-      {/* A single day is HALF a day for a short stay (the free-half mock, 2026-10-25). Both
-          halves are written, the picked one filled, and the fill slides to the other on a tap
-          (the "Short stay" mock, option A, 2026-12-02: the one black word read as a label, and
-          even Sebastian never knew it was a button). A half that is taken is struck through.
-          Only where there are hours to sell: the half means nothing to a night. */}
-      {single && chips.length > 0 && (
-        <span role="group" aria-label="Which half of the day" className="relative shrink-0 grid grid-cols-2 p-[3px] rounded-full bg-softbg">
-          <span aria-hidden="true" className={'absolute top-[3px] bottom-[3px] left-[3px] w-[calc(50%-3px)] rounded-full bg-ink-900 transition-transform duration-300 ease-[cubic-bezier(0.3,1.25,0.4,1)] motion-reduce:transition-none ' + (single.half ? 'translate-x-full' : 'translate-x-0')} />
-          {([0, 1] as const).map(h => (
-            <button key={h} type="button" disabled={!single.open[h]} aria-pressed={single.half === h}
-              onClick={() => { markSeen('short-stay-halves'); onPickHalf(h) }}
-              className={'relative h-6 px-2.5 rounded-full text-[12px] font-bold transition-colors duration-200 disabled:line-through disabled:opacity-50 enabled:cursor-pointer ' +
-                (single.half === h ? 'text-white' : 'text-muted enabled:hover:text-main')}>
-              {h ? 'Afternoon' : 'Morning'}
-            </button>
-          ))}
-          <NewTag id="short-stay-halves" />
-        </span>
-      )}
-
+      {/* No Morning | Afternoon here any more (option C of the "Short stay start time" mock,
+          2026-12-02): the hours are picked, then the bill asks the check-in time, which says
+          which halves the stay holds. Until then it holds the side of the day that was tapped. */}
       {hasRange ? (
         <>
           <button type="button" onClick={onNewBooking}
@@ -411,7 +392,6 @@ export const TimelineGrid = React.memo(
     onLogOldBooking,
     onNewShortStay,
     onClearSelection,
-    onPickHalf,
     breakfastToAsk,
     onBreakfast,
     breakfastReady,
@@ -686,7 +666,7 @@ export const TimelineGrid = React.memo(
             with the grid. */}
         <SelectionBar scrollRef={scrollRef} barAnchor={barAnchor} timelineSelection={timelineSelection} groupSelection={groupSelection}
           selectionName={selectionName} rooms={rooms} venues={venues} barRoom={barRoom} onNewBooking={onNewBooking}
-          onBlockDates={onBlockDates} onLogOldBooking={onLogOldBooking} onNewShortStay={onNewShortStay} onClearSelection={onClearSelection} onPickHalf={onPickHalf} />
+          onBlockDates={onBlockDates} onLogOldBooking={onLogOldBooking} onNewShortStay={onNewShortStay} onClearSelection={onClearSelection} />
         <ExclusiveRoof scrollRef={scrollRef} roofs={roofs} pick={roofPick} under={under} reach={reach} onOpen={b => { markSeen('exclusive-roof'); openBooking(b) }} />
 
         {/* Every cell draws its own rules (`border-separate`). In a collapsed table the

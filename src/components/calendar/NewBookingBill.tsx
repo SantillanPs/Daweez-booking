@@ -14,7 +14,8 @@ import { discountsOf } from '../../utils/discounts'
 import { getEffectiveNightlyPrice } from '../../utils/promoMode'
 import { paymentMethodLabel } from '../../utils/paymentMethod'
 import { getSlipsByBooking, OrderSlip } from '../../utils/orderSlips'
-import { clearStayHours } from '../../utils/db'
+import { clearStayHours, clearStayStart } from '../../utils/db'
+import { clockLabel, shortStayOut } from '../../utils/shortStay'
 import { groupOf, unitOfLine } from '../../utils/bookingGroup'
 import { stayUnitsLabel } from '../../utils/roomNumbers'
 import { guestEmailOf } from '../../utils/emailDocument'
@@ -22,7 +23,7 @@ import { lastReceptionist, rememberReceptionist, staffNamesOf } from '../../util
 import { getInstitutions, insertInstitution } from '../../utils/institutions'
 import { StatementShell, BrandHeader, SectionName } from '../billing/StatementShell'
 import { StatementChargesTable } from '../billing/StatementChargesTable'
-import { Floating, UnitList, UnitOption, KindList, LengthList, BreakfastList, MonthPick, MorningPick } from './BillRoomLines'
+import { Floating, UnitList, UnitOption, KindList, LengthList, BreakfastList, MonthPick, MorningPick, StartTime } from './BillRoomLines'
 import { EXCLUSIVE_ID, exclusiveLess, isRoomAvailable, isVenueRangeAvailable } from '../../utils/availability'
 import { venueHoursOf } from '../../utils/venueHours'
 import { markSeen as sawFeature } from '../../utils/newMarks'
@@ -145,6 +146,10 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
   // mistake here and instead of booking 1 day, it's supposed to be just 6 hours"; the "Day or Hours" mock).
   const [short, setShort] = useState(!!(initialStayHours || ed?.stay_hours))
   const [half, setHalf] = useState<0 | 1>(initialStayHalf ?? ed?.stay_half ?? 1)
+  // A short stay's check-in time, typed on the bill (Sebastian, 2026-12-02, option C of the "Short stay
+  // start time" mock: "choose type, then the staff enters what time the guest will check in in the
+  // billing"). Until it is typed the calendar holds the half that was tapped.
+  const [start, setStart] = useState(ed?.stay_start || '')
   const [breakfast, setBreakfast] = useState<string[]>(() => (editing || []).filter(b => b.room_id && b.breakfast_included).map(keyOf))
   // The mornings a room's breakfast is for, when the desk changed its dates on the bill
   // (Sebastian, 2026-10-29). A room not here has breakfast every morning of its stay.
@@ -278,6 +283,7 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
       breakfast_days: bfDays[id] || [],
       stay_hours: isShort ? hours : undefined,
       stay_half: isShort ? half : undefined,
+      stay_start: isShort && start ? start : undefined,
       ...(hrs[id]?.early != null && { early_check_in_hours: hrs[id].early }),
       ...(hrs[id]?.late != null && { late_check_out_hours: hrs[id].late }),
       event_addons: Object.keys(ea).length > 0 ? ea : undefined,
@@ -380,7 +386,7 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
   const free = (key: string, from: string, to: string) => {
     const id = unitOfLine(key)
     // A guest gone early no longer holds the nights they left, which may be sold now: their bill can still be worked on.
-    const facts = { actual_check_out: rowOf(key)?.actual_check_out, ...(isShort && { stay_hours: hours, stay_half: half }) }
+    const facts = { actual_check_out: rowOf(key)?.actual_check_out, ...(isShort && { stay_hours: hours, stay_half: half, stay_start: start || undefined }) }
     return (rooms.some(r => r.id === id)
       ? isRoomAvailable(id, from, to, others, undefined, facts)
       : isVenueRangeAvailable(id, from, to, others, undefined, facts))
@@ -477,11 +483,19 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
   // booked the Gazebo for a day when the guest wanted 4 hours w/ aircon, and never found the "1" under No. of night).
   const lenOnName = (key: string) => list.length === 1 && venues.some(v => v.id === unitOfLine(key)) && lengthsOf(key).length > 1
   // Whether these hours fit in that half of the day, beside the other bookings.
-  const fits = (key: string, h: number, hf: 0 | 1) => {
+  const fits = (key: string, h: number, hf: 0 | 1, st = start) => {
     const id = unitOfLine(key), ci = units[0]?.[1].checkIn
     if (!ci) return false
-    const facts = { stay_hours: h, stay_half: hf }
+    const facts = { stay_hours: h, stay_half: hf, stay_start: st || undefined }
     return rooms.some(r => r.id === id) ? isRoomAvailable(id, ci, nextDay(ci), others, undefined, facts) : isVenueRangeAvailable(id, ci, nextDay(ci), others, undefined, facts)
+  }
+  // A time that runs into the next booking is not taken: the room is not the desk's to give twice.
+  const setStartTime = (v: string): boolean => {
+    const key = units[0]?.[0]
+    if (v && key && !fits(key, hours, v >= '12:00' ? 1 : 0, v)) { showToast('That time runs into the next booking.', 'error'); return false }
+    setStart(v)
+    if (v) setHalf(v >= '12:00' ? 1 : 0)
+    return true
   }
   const pickLength = (key: string, h: number) => {
     unRate(key); setFresh(key)
@@ -571,6 +585,7 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
       formHours: hrs,
       stay_hours: isShort ? hours : undefined,
       stay_half: isShort ? half : undefined,
+      stay_start: isShort && start ? start : undefined,
       editingBookings: editing,
       // Each room keeps its own money; the balance is worked out again below.
       derivedPaymentStatus: ed ? ed.payment_status || 'unpaid' : 'unpaid',
@@ -595,7 +610,9 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
         const left = editing.filter(b => holdsMoney(b) && !result.bookings.some(r => r.id === b.id))
         const saved = [...result.bookings]
         // Hours turned back into a day: `update_booking` keeps hours it is sent none of, so they come off here.
-        for (const [i, b] of saved.entries()) if (!isShort && b.stay_hours) { await clearStayHours(b.id); saved[i] = { ...b, stay_hours: undefined, stay_half: undefined } }
+        for (const [i, b] of saved.entries()) if (!isShort && b.stay_hours) { await clearStayHours(b.id); saved[i] = { ...b, stay_hours: undefined, stay_half: undefined, stay_start: undefined } }
+        // A time taken off the box: saves never write a blank time, so it comes off here.
+        for (const [i, b] of saved.entries()) if (isShort && !start && b.stay_start) { await clearStayStart(b.id); saved[i] = { ...b, stay_start: undefined } }
         // Saving never changes what the bill has received: it is all on the first room, then priced again.
         const held = editing.reduce((a, b) => a + Number(b.downpayment_paid || 0), 0)
         const led = onLead([...saved, ...left.map(b => ({ ...b, applied_discount: [] }))]).slice(0, saved.length)
@@ -655,7 +672,7 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
     const anchor = active.find(b => ids.current.includes(b.id))
     return { rows: anchor ? groupOf(anchor, active) : editing || [], active, all }
   }
-  const sig = editing ? JSON.stringify([guestName, guestPhone, nationality, address, companions, short, hours, half, breakfast, bfDays, bfPlans, extras, charges, kinds, discs, to, preparedBy, units, rates, hrs, bfTyped]) : ''
+  const sig = editing ? JSON.stringify([guestName, guestPhone, nationality, address, companions, short, hours, half, start, breakfast, bfDays, bfPlans, extras, charges, kinds, discs, to, preparedBy, units, rates, hrs, bfTyped]) : ''
   const savedSig = useRef(sig)
   const latest = useRef(handleBook)
   useEffect(() => { latest.current = handleBook })
@@ -1047,7 +1064,7 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
     )
     if (p.kind === 'len') return (
       <Floating key={p.kind + p.id} {...common} at={at} right={!lenOnName(p.id)} label="How long">
-        <LengthList lengths={lengthsOf(p.id)} chosen={isShort ? hours : 0} half={half}
+        <LengthList lengths={lengthsOf(p.id)} chosen={isShort ? hours : 0} half={half} timed={!!start}
           fits={(h, hf) => fits(p.id, h, hf)} onPick={h => pickLength(p.id, h)}
           onHalf={hf => { setHalf(hf); setFresh(p.id); setPop(null) }} />
       </Floating>
@@ -1270,13 +1287,19 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
                 <>
                   {isShort ? (
                     // The hours are picked on the line's length, under Nights.
-                    <p key={hours + '-' + half} className="text-[10.5px] font-medium text-ink-900 bw-rise">{hours} hours · {half ? 'Afternoon' : 'Morning'}</p>
+                    <p key={hours + '-' + half} className="text-[10.5px] font-medium text-ink-900 bw-rise">{hours} hours{start ? '' : ' · ' + (half ? 'Afternoon' : 'Morning')}</p>
                   ) : (
                     <p className="text-[10.5px] font-medium text-ink-900">{nights} {list.every(([, s]) => s.type === 'venue') ? 'day' : 'night'}{nights === 1 ? '' : 's'}</p>
                   )}
                   <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-2 mt-1 pt-1 border-t border-ink-200">
-                    <div><p className={label}>Check in</p><p className="text-[12.5px] font-bold text-ink-900 leading-tight">{fmtDay(span!.checkIn)}</p></div>
-                    {isShort ? <span /> : <p className={label + ' font-bold pt-3.5'}>to</p>}
+                    <div><p className={label}>Check in</p><p className="text-[12.5px] font-bold text-ink-900 leading-tight">{fmtDay(span!.checkIn)}</p>
+                      {isShort && <StartTime value={start} onSet={setStartTime} ask={!!initialStayHours && !ed} />}</div>
+                    <p className={label + ' font-bold pt-3.5'}>to</p>
+                    {isShort && (() => {
+                      // When it should leave: the time typed and the hours, or the check-in the desk noted.
+                      const out = shortStayOut({ ...rowOf(list[0][0]), check_in: span!.checkIn, stay_start: start || undefined, stay_hours: hours })
+                      return <div><p className={label}>Out by</p><p key={out?.getTime()} className="text-[12.5px] font-bold text-ink-900 leading-tight bw-rise">{out ? <>{fmtDay(dateToString(out))}<br />{clockLabel(out)}</> : '—'}</p></div>
+                    })()}
                     {!isShort && <div><p className={label}>Check out</p><p className="text-[12.5px] font-bold text-ink-900 leading-tight">{fmtDay(span!.checkOut)}</p></div>}
                   </div>
                 </>
