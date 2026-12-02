@@ -2,10 +2,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useQuery } from '@tanstack/react-query'
 import { Booking, Room, Venue } from '../../types/booking'
 import { getRooms, getTakenStays, getVenues } from '../../utils/db'
-import { exclusiveCovers, isExclusive, isRoomAvailable } from '../../utils/availability'
+import { exclusiveCovers, isExclusive, isRoomAvailable, isVenueRangeAvailable } from '../../utils/availability'
 import { calculatePricing } from '../../utils/pricing'
 import { getEffectiveNightlyPrice } from '../../utils/promoMode'
-import { addDays, dateToString, parseDay, pesoWhole } from '../../utils/helpers'
+import { addDays, dateToString, normalizeVenueId, parseDay, pesoWhole } from '../../utils/helpers'
 import { getPaymentAccounts } from '../../utils/paymentAccounts'
 import { supabase } from '../../utils/supabaseClient'
 import logo from '../../assets/logo.png'
@@ -65,7 +65,6 @@ const fits = (f: number, n: number) => !f || (f === 2 ? n <= 2 : n > 2)
 const longDay = (d: string) => parseDay(d).toLocaleDateString('en-PH', { weekday: 'short', month: 'short', day: 'numeric' })
 const nightsOf = (a: string, b: string) => Math.max(0, Math.round((parseDay(b).getTime() - parseDay(a).getTime()) / 864e5))
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
-const go = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth' })
 
 // A tap anywhere on a date field opens the calendar (Sebastian, 2026-11-17: "make the date easier to use");
 // the browser alone opens it only from its small icon. showPicker throws where it isn't allowed, and the
@@ -74,17 +73,19 @@ const openCalendar = (e: React.MouseEvent<HTMLLabelElement>) => {
   try { e.currentTarget.querySelector('input')?.showPicker() } catch { /* typing still works */ }
 }
 
-interface RoomType { name: string; rooms: Room[]; sleeps: number; price: number; breakfast: number | null }
-/** What a request is for: a room (its first free one) or a venue, with the venue's kind when one was picked. */
-interface Ask { id: string; title: string; photo?: string; price: number; venue: boolean; kind?: string; from: DOMRect }
+/** What a request is for: the rooms picked on Reserve, or a venue with the venue's kind when one was picked. */
+interface Ask { id: string; rooms?: string[]; title: string; photo?: string; price: number; venue: boolean; kind?: string; from: DOMRect }
 interface Kind { key?: string; label: string; price: number }
 
-/** The day the guest now in that room leaves: the latest check-out of what holds it on those dates. */
-function occupiedTill(room: Room, from: string, to: string, list: Booking[]): string | null {
+/** The day the guest now in that room or venue leaves: the latest check-out of what holds it on those dates
+ * (Sebastian, 2026-12-01: a taken room "should at least say taken until when"). */
+function occupiedTill(id: string, venue: boolean, from: string, to: string, list: Booking[]): string | null {
+  const unit = venue ? { venue_id: id } : { room_id: id }
   let till: string | null = null
   for (const b of list) {
     if (b.status === 'cancelled' || b.check_in >= to || b.check_out <= from) continue
-    if (b.room_id === room.id || (isExclusive(b) && exclusiveCovers(b, { room_id: room.id }))) if (!till || b.check_out > till) till = b.check_out
+    const holds = venue ? normalizeVenueId(b.venue_id) === normalizeVenueId(id) : b.room_id === id
+    if (holds || (isExclusive(b) && exclusiveCovers(b, unit))) if (!till || b.check_out > till) till = b.check_out
   }
   return till
 }
@@ -120,7 +121,17 @@ function Slide({ items, on, pick, className }: { items: string[]; on: number; pi
 }
 
 const CUP = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z" /><path d="M16 10h1.5a2.5 2.5 0 0 1 0 5H16" /><path d="M8 3c0 1.5 1 1.5 1 3M12 3c0 1.5 1 1.5 1 3" /></svg>
-const PERSON = <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4" /><path d="M4 21a8 8 0 0 1 16 0z" /></svg>
+const ic = (d: React.ReactNode) => <svg className="ic" viewBox="0 0 24 24" aria-hidden="true">{d}</svg>
+const BED = ic(<path d="M2 20v-8a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v8M2 16h20M6 10V6h5v4M13 10V6h5v4" />)
+const TENT = ic(<path d="M3 20 12 4l9 16ZM12 4v16M8 20l4-6 4 6" />)
+const STAR = ic(<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9Z" />)
+const CLOCK = ic(<><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>)
+const PLUS = ic(<path d="M12 5v14M5 12h14" />)
+const CHECK = ic(<path d="M20 6 9 17l-5-5" />)
+const XMARK = ic(<path d="M18 6 6 18M6 6l12 12" />)
+const LEFT = ic(<path d="m15 18-6-6 6-6" />)
+const CHAT = ic(<path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.5L3 21l1.9-5.7A8.5 8.5 0 1 1 21 11.5Z" />)
+const USERS = ic(<><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8" /></>)
 
 export function Website() {
   useEffect(() => {
@@ -199,6 +210,28 @@ function RequestStatus({ id }: { id: string }) {
   )
 }
 
+/* Two pages (Sebastian, 2026-12-02: "the landing page should be for advertising or letting them get to know the
+   hotel. then if they want to reserve a room or venue, then they should be led to a page dedicated for
+   reservations"). Reserve is `?book=<tab>`, a query like `?r=`, since the guest host sends every path to the front
+   page; the browser's Back leaves it. Rooms, venues, short stays and the whole house are different kinds of
+   reservation, so each has its own colour and icon, on the landing strip and on Reserve's tabs alike. */
+type Tab = 'rooms' | 'venues' | 'short' | 'exclusive'
+const TABS: { k: Tab; t: string; per: string; ic: React.ReactNode }[] = [
+  { k: 'rooms', t: 'Rooms', per: 'stay the night', ic: BED },
+  { k: 'venues', t: 'Venues', per: 'for your event · a day', ic: TENT },
+  { k: 'short', t: 'Short stay', per: 'a few hours', ic: CLOCK },
+  { k: 'exclusive', t: 'Exclusive', per: 'the whole house', ic: STAR },
+]
+const readBook = () => { const b = new URLSearchParams(location.search).get('book'); return TABS.some(t => t.k === b) ? b as Tab : null }
+const venuePhoto = (id: string) => id === 'venue-vacation' ? '/website/vacation-house.webp' : id === 'venue-exclusive' ? '/website/hero.webp'
+  : VENUE_PICS[id] ? `/website/${VENUE_PICS[id][0]}.webp` : undefined
+const EX_NOTE = ['Every room and the Gazebo', 'Every room and every venue']
+/** The headline's words rise one after another (the hero mock C, Sebastian, 2026-12-01). */
+const W = ({ i, children }: { i: number; children: string }) => <span className="w" style={{ animationDelay: (.1 + i * .13).toFixed(2) + 's' }}>{children}</span>
+
+/** What the guest has picked on Reserve: rooms, or one venue (its kind is the one shown on its card). */
+interface Basket { rooms: string[]; venue?: string }
+
 function Site() {
   useEffect(() => {
     // The top links glide to their section instead of jumping (Sebastian, 2026-11-17). Set on <html>, since that is
@@ -219,15 +252,34 @@ function Site() {
   const [look, setLook] = useState<{ src: string; from: DOMRect } | null>(null)
   const [gal, setGal] = useState<Gal | null>(null)
   const [solid, setSolid] = useState(false)
+  const [book, setBook] = useState<Tab | null>(readBook)
+  const [pick, setPick] = useState<Basket>({ rooms: [] })
   const heroRef = useRef<HTMLElement>(null)
   const nights = nightsOf(checkIn, checkOut)
 
+  useEffect(() => {
+    const back = () => setBook(readBook())
+    addEventListener('popstate', back)
+    return () => removeEventListener('popstate', back)
+  }, [])
+  // Opening Reserve is a step the browser's Back undoes; a tab is not, so Back always leaves Reserve.
+  const openBook = (t: Tab | null, e?: React.MouseEvent) => {
+    e?.preventDefault()
+    if (!t && history.state?.dwBook) { history.back(); return }
+    const u = new URL(location.href)
+    if (t) u.searchParams.set('book', t); else u.searchParams.delete('book')
+    if (t && !book) history.pushState({ dwBook: true }, '', u); else history.replaceState(t ? history.state : null, '', u)
+    scrollTo({ top: 0, behavior: 'instant' })
+    setBook(t)
+  }
+
   // The top bar is clear over the photo and turns white once the photo has scrolled under it.
   useEffect(() => {
+    if (!heroRef.current) return
     const io = new IntersectionObserver(([e]) => setSolid(!e.isIntersecting), { rootMargin: '-64px 0px 0px 0px' })
-    io.observe(heroRef.current!)
+    io.observe(heroRef.current)
     return () => io.disconnect()
-  }, [])
+  }, [book])
 
   // Each part further down rises in once as it scrolls into view (Sebastian, 2026-11-17: "apply all with full").
   const seen = useRef<IntersectionObserver | null>(null)
@@ -244,29 +296,15 @@ function Site() {
   const venues = useQuery<Venue[]>({ queryKey: ['venues'], queryFn: getVenues, staleTime: 5 * 60_000 })
   const bookings = useQuery<Booking[]>({ queryKey: ['taken-stays'], queryFn: getTakenStays, staleTime: 30_000 })
 
-  const types = useMemo(() => {
-    const by = new Map<string, RoomType>()
-    for (const r of [...(rooms.data || [])].sort((a, b) => a.room_number - b.room_number)) {
-      // One card is one kind at one price: Room 3 is a Full Double like 2 and 4 but costs more, so it has its own
-      // card (Sebastian, 2026-11-19: "do they have the same price or not? if not, then separate them").
-      const price = getEffectiveNightlyPrice(r.base_price, r.promo_price)
-      const key = r.name + '|' + price + '|' + r.capacity
-      const t = by.get(key) || { name: r.name, rooms: [], sleeps: r.capacity, price, breakfast: r.breakfast_price || null }
-      t.rooms.push(r)
-      by.set(key, t)
-    }
-    // In room-number order, the way a card leads with its number (Sebastian, 2026-11-19: "sort the rooms").
-    return [...by.values()].sort((a, b) => a.rooms[0].room_number - b.rooms[0].room_number)
-  }, [rooms.data])
+  const roomList = useMemo(() => [...(rooms.data || [])].sort((a, b) => a.room_number - b.room_number), [rooms.data])
+  const nightly = (r: Room) => getEffectiveNightlyPrice(r.base_price, r.promo_price)
+  const cheapest = roomList.length ? Math.min(...roomList.map(nightly)) : 0
 
   // Short stays: for each length any room sells, the cheapest price and the rooms that sell it.
-  const short = useMemo(() => {
-    const list = [...(rooms.data || [])].sort((a, b) => a.room_number - b.room_number)
-    return ([[3, 'hour3_price'], [6, 'hour6_price'], [12, 'hour12_price']] as const).map(([h, k]) => {
-      const sell = list.filter(r => r[k])
-      return { h, price: Math.min(...sell.map(r => r[k]!)), nos: sell.map(r => r.room_number), photo: photoOf(sell) }
-    }).filter(s => s.nos.length)
-  }, [rooms.data])
+  const short = useMemo(() => ([[3, 'hour3_price'], [6, 'hour6_price'], [12, 'hour12_price']] as const).map(([h, k]) => {
+    const sell = roomList.filter(r => r[k])
+    return { h, k, price: Math.min(...sell.map(r => r[k]!)), sell, photo: photoOf(sell) }
+  }).filter(s => s.sell.length), [roomList])
   const shortOn = short[Math.min(hrsOn, short.length - 1)]
 
   const venue = (id: string) => venues.data?.find(v => v.id === id)
@@ -285,9 +323,10 @@ function Site() {
     pick()
     addEventListener('scroll', pick, { passive: true })
     return () => removeEventListener('scroll', pick)
-  }, [whole])
+  }, [whole, book])
   useLayoutEffect(() => {
-    const box = links.current!
+    const box = links.current
+    if (!box) return
     const place = () => {
       const a = box.querySelector<HTMLElement>(`a[href="#${here}"]:not(.cta)`)
       if (a) { box.style.setProperty('--mx', a.offsetLeft + 'px'); box.style.setProperty('--mw', String(a.offsetWidth)) }
@@ -296,30 +335,209 @@ function Site() {
     const ro = new ResizeObserver(place) // the fonts arrive late and move the links
     ro.observe(box)
     return () => ro.disconnect()
-  }, [here, whole])
+  }, [here, whole, book])
   const vhKinds: Kind[] = vh ? [{ label: 'House', price: vh.base_price }, ...(vh.details?.types || []).map(t => ({ key: t.key, label: t.label.replace('Vacation House & ', '+ '), price: t.price }))] : []
   const vhKind = vhKinds[Math.min(kind, vhKinds.length - 1)]
-  const askVh = (e: React.MouseEvent) => { if (vh && vhKind) askVenue(vh, e, vhKind.key ? `${vh.name} ${vhKind.label.replace('+ ', '& ')}` : vh.name, '/website/vacation-house.webp', vhKind) }
   const grounds = whole?.details?.types?.[0]
   const exKinds: Kind[] = whole ? [{ label: 'Rooms + Gazebo', price: whole.base_price }, ...(grounds ? [{ key: grounds.key, label: 'Everything', price: grounds.price }] : [])] : []
   const exKind = exKinds[Math.min(exOn, exKinds.length - 1)]
+  /** A venue's kind as picked on its card, and what the request calls it. */
+  const kindOf = (v: Venue) => v.id === vh?.id ? vhKind : v.id === whole?.id ? exKind : undefined
+  const titleOf = (v: Venue) => {
+    const k = kindOf(v)
+    if (v.id === whole?.id) return k?.key ? `${v.name}, everything` : v.name
+    return k?.key ? `${v.name} ${k.label.replace('+ ', '& ')}` : v.name
+  }
 
-  const freeOf = (t: RoomType) => bookings.data ? t.rooms.filter(r => isRoomAvailable(r.id, checkIn, checkOut, bookings.data!)) : t.rooms
-  const onDay = checkIn === today ? ' today' : ''
   const changeIn = (v: string) => { setCheckIn(v); if (checkOut <= v) setCheckOut(addDays(v, 1)) }
-  const askVenue = (v: Venue, e: React.MouseEvent, title: string, photo?: string, k?: Kind) =>
-    setAsk({ id: v.id, title, photo, price: k?.price ?? v.base_price, venue: true, kind: k?.key, from: e.currentTarget.getBoundingClientRect() })
+  const taken = bookings.data || []
+  const roomFree = (r: Room) => !bookings.data || !nights || isRoomAvailable(r.id, checkIn, checkOut, taken)
+  const venueFree = (v: Venue) => !bookings.data || !nights || isVenueRangeAvailable(v.id, checkIn, checkOut, taken)
+  const freeRooms = roomList.filter(roomFree)
+  // On the landing page a venue's Ask puts it in Your stay and opens Reserve on its tab.
+  const askVenue = (v: Venue, e: React.MouseEvent) => { setPick({ rooms: [], venue: v.id }); openBook(v.id === whole?.id ? 'exclusive' : 'venues', e) }
+  const askVh = (e: React.MouseEvent) => { if (vh) askVenue(vh, e) }
+
+  // Your stay: rooms, or one venue; picking one kind of reservation puts the other back.
+  const picked = pick.venue ? [venue(pick.venue)].filter(Boolean) as Venue[] : []
+  const pickedRooms = roomList.filter(r => pick.rooms.includes(r.id) && roomFree(r))
+  const lines = [
+    ...pickedRooms.map(r => ({ id: r.id, photo: roomPhoto(r), name: `Room ${r.room_number} · ${r.name}`, each: nightly(r), per: 'night',
+      total: calculatePricing({ roomId: r.id, checkIn, checkOut, guestEmail: '', source: 'website', rooms: roomList, venues: venues.data || [] }).grandTotal })),
+    ...picked.filter(venueFree).map(v => ({ id: v.id, photo: venuePhoto(v.id), name: titleOf(v), each: kindOf(v)?.price ?? v.base_price, per: 'day',
+      total: calculatePricing({ venueId: v.id, eventAddons: { venue_type: kindOf(v)?.key }, checkIn, checkOut, guestEmail: '', source: 'website', rooms: roomList, venues: venues.data || [] }).grandTotal })),
+  ]
+  const total = lines.reduce((s, l) => s + l.total, 0)
+  const toggleRoom = (id: string) => setPick(p => ({ rooms: p.rooms.includes(id) ? p.rooms.filter(x => x !== id) : [...p.rooms, id] }))
+  const toggleVenue = (id: string) => setPick(p => p.venue === id ? { rooms: [] } : { rooms: [], venue: id })
+  const drop = (id: string) => setPick(p => ({ rooms: p.rooms.filter(x => x !== id), venue: p.venue === id ? undefined : p.venue }))
+  const goOn = (e: React.MouseEvent) => {
+    if (!lines.length || !nights) return
+    const from = e.currentTarget.getBoundingClientRect()
+    const v = picked[0]
+    if (v) setAsk({ id: v.id, title: titleOf(v), photo: venuePhoto(v.id), price: kindOf(v)?.price ?? v.base_price, venue: true, kind: kindOf(v)?.key, from })
+    else setAsk({ id: pickedRooms[0].id, rooms: pickedRooms.map(r => r.id), title: '', price: 0, venue: false, from })
+  }
+  // A taken room offers the same nights from the day it is free again.
+  const moveTo = (day: string) => { const n = Math.max(1, nights); setCheckIn(day); setCheckOut(addDays(day, n)) }
+
+  // a venue is had by the day; with nothing picked yet, the tab says which
+  const byDay = lines.some(l => l.per === 'day') || (!lines.length && (book === 'venues' || book === 'exclusive'))
+  const nightWord = `${nights} ${byDay ? 'day' : 'night'}${nights === 1 ? '' : 's'}`
+  const addBtn = (on: boolean, act: () => void, label: string) => (
+    <button type="button" className={'bk-add' + (on ? ' on' : '')} aria-pressed={on} aria-label={(on ? 'Take off ' : 'Add ') + label} onClick={act}>
+      {on ? <>{CHECK}Added</> : <>{PLUS}Add</>}</button>
+  )
+  const takenTag = (till: string | null) => <span className="bk-st">{till ? `Taken till ${parseDay(till).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })}` : 'Taken'}</span>
+  const moveBtn = (till: string | null) => till && <button type="button" className="bk-move" onClick={() => moveTo(till)}>Free from {longDay(till)}<span>Move my dates →</span></button>
+
+  const reserve = book && (
+    <div className="bk" key="bk">
+      <div className="bk-top">
+        <div className="wrap bk-nav">
+          <a className="brand" href="/" onClick={e => openBook(null, e)}><img src={logo} alt="" />Daweez</a>
+          <h1>Reserve</h1>
+          <button type="button" className="bk-back" onClick={() => openBook(null)}>{LEFT}Back to the hotel</button>
+        </div>
+        <div className="wrap bk-dates">
+          <label className="bk-dp" onClick={openCalendar}><small>IN</small><input type="date" min={today} value={checkIn} onChange={e => e.target.value && changeIn(e.target.value)} /></label>
+          <span aria-hidden="true">→</span>
+          <label className="bk-dp" onClick={openCalendar}><small>OUT</small><input type="date" min={addDays(checkIn, 1)} value={checkOut} onChange={e => e.target.value && setCheckOut(e.target.value)} /></label>
+          <span className="bk-n num" key={nights}>{nights > 0 ? <><b>{nights}</b> {nightWord.split(' ')[1]}</> : 'Check-out comes after check-in.'}</span>
+        </div>
+        <div className="wrap bk-tabs" role="tablist">
+          {TABS.filter(t => t.k === 'short' ? short.length : t.k === 'exclusive' ? whole : true).map(t => (
+            <button key={t.k} type="button" role="tab" className={'bk-tab k-' + t.k} aria-selected={book === t.k} onClick={() => openBook(t.k)}>
+              {t.ic}{t.t}{t.k === 'rooms' && bookings.data && nights > 0 && <small className="num">{freeRooms.length} free</small>}</button>
+          ))}
+        </div>
+      </div>
+
+      <div className="wrap bk-body">
+        <div className={'bk-list k-' + book} key={book}>
+          {(rooms.isLoading || venues.isLoading) && <div className="bk-grid">{[0, 1, 2].map(i => <div key={i} className="skel" />)}</div>}
+          {rooms.isError && <p className="empty">The rooms can't be shown right now. Call us on {PHONE} and we'll tell you what's free.</p>}
+
+          {book === 'rooms' && rooms.data && <>
+            <div className="chips bk-chips">{FILTERS.map(([f, label]) => <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>{label}</button>)}</div>
+            <div className="bk-grid" key={filter}>
+              {roomList.filter(r => fits(filter, r.capacity)).map((r, i) => {
+                const free = roomFree(r), on = free && pick.rooms.includes(r.id)
+                const till = free ? null : occupiedTill(r.id, false, checkIn, checkOut, taken)
+                return (
+                  <div key={r.id} className={'bk-card' + (free ? '' : ' taken') + (on ? ' picked' : '')} style={{ animationDelay: i * 40 + 'ms' }}>
+                    <div className="bk-ph">
+                      {roomPhoto(r) ? <img src={roomPhoto(r)} alt={`Room ${r.room_number}`} loading="lazy" /> : <div className="no"><span>{r.room_number}</span></div>}
+                      <span className="bk-no">Room {r.room_number}</span>
+                      {bookings.data && nights > 0 && (free ? <span className="bk-st free">Free</span> : takenTag(till))}
+                    </div>
+                    <h3>{r.name}</h3>
+                    <div className="bk-meta"><span>{USERS}For {r.capacity}</span>{r.breakfast_price ? <span>{CUP}Breakfast +{pesoWhole(r.breakfast_price)}</span> : null}</div>
+                    <div className="bk-foot"><div className="bk-pr num"><b>{pesoWhole(nightly(r))}</b> <span>a night</span></div>
+                      {free ? addBtn(on, () => toggleRoom(r.id), `Room ${r.room_number}`) : moveBtn(till)}</div>
+                  </div>
+                )
+              })}
+              {!roomList.some(r => fits(filter, r.capacity)) && <p className="empty">No room this size. Call us on {PHONE}.</p>}
+            </div>
+          </>}
+
+          {book === 'venues' && venues.data && <div className="bk-grid">
+            {[vh, gazebo, garden].filter(Boolean).map((v, i) => {
+              const ve = v!, free = venueFree(ve), on = free && pick.venue === ve.id
+              const till = free ? null : occupiedTill(ve.id, true, checkIn, checkOut, taken)
+              const k = kindOf(ve)
+              return (
+                <div key={ve.id} className={'bk-card' + (free ? '' : ' taken') + (on ? ' picked' : '')} style={{ animationDelay: i * 50 + 'ms' }}>
+                  <div className="bk-ph">
+                    {venuePhoto(ve.id) ? <img src={venuePhoto(ve.id)} alt={ve.name} loading="lazy" /> : <div className="no"><span>{ve.name[0]}</span></div>}
+                    {VENUE_PICS[ve.id] || ve.id === vh?.id ? <button type="button" className="bk-pics" aria-label={`See photos of the ${ve.name}`}
+                      onClick={e => setGal({ title: ve.name, photos: ve.id === vh?.id ? VH_PICS : VENUE_PICS[ve.id], at: 0, from: e.currentTarget.getBoundingClientRect() })}>{PICS_ICON}{(ve.id === vh?.id ? VH_PICS : VENUE_PICS[ve.id]).length}</button> : null}
+                    {bookings.data && nights > 0 && (free ? <span className="bk-st free">Free</span> : takenTag(till))}
+                  </div>
+                  <h3>{ve.name}</h3>
+                  <div className="bk-has">{[ve.details?.chairs && `${ve.details.chairs} chairs`, ve.details?.tables && `${ve.details.tables} tables`, ...(ve.details?.extras || [])].filter(Boolean).map(h => <span key={String(h)}>{h}</span>)}</div>
+                  {ve.id === vh?.id && vhKinds.length > 1 && <div className="bk-kinds">{vhKinds.map((x, j) => (
+                    <button type="button" key={x.label} className="bk-kind" aria-pressed={x === k} onClick={() => setKind(j)}>
+                      <span><b>{x.label}</b><small>{VH_NOTE[j] || ''}</small></span><em className="num">{pesoWhole(x.price)}</em></button>))}</div>}
+                  <div className="bk-foot"><div className="bk-pr num"><b><Count value={k?.price ?? ve.base_price} /></b> <span>a day</span></div>
+                    {free ? addBtn(on, () => toggleVenue(ve.id), ve.name) : moveBtn(till)}</div>
+                </div>
+              )
+            })}
+          </div>}
+
+          {book === 'short' && shortOn && <>
+            <div className="bk-walk">{CLOCK}<div><b>Walk in, no need to reserve</b><span>Come to the front desk, or message us first to check a room is free.</span></div></div>
+            <div className="chips bk-chips">{short.map((s, i) => <button key={s.h} aria-pressed={s === shortOn} onClick={() => setHrsOn(i)}>{s.h} hours</button>)}</div>
+            <div className="bk-grid" key={shortOn.h}>
+              {shortOn.sell.map((r, i) => (
+                <div key={r.id} className="bk-card" style={{ animationDelay: i * 40 + 'ms' }}>
+                  <div className="bk-ph">{roomPhoto(r) ? <img src={roomPhoto(r)} alt={`Room ${r.room_number}`} loading="lazy" /> : <div className="no"><span>{r.room_number}</span></div>}
+                    <span className="bk-no">Room {r.room_number}</span></div>
+                  <h3>{r.name}</h3>
+                  <div className="bk-meta"><span>{USERS}For {r.capacity}</span></div>
+                  <div className="bk-foot"><div className="bk-pr num"><b>{pesoWhole(r[shortOn.k]!)}</b> <span>for {shortOn.h} hours</span></div>
+                    <a className="bk-add" href={MESSENGER} target="_blank" rel="noopener">{CHAT}Ask</a></div>
+                </div>
+              ))}
+            </div>
+          </>}
+
+          {book === 'exclusive' && whole && exKind && (() => {
+            const free = venueFree(whole), on = free && pick.venue === whole.id
+            const till = free ? null : occupiedTill(whole.id, true, checkIn, checkOut, taken)
+            return (
+              <div className={'bk-whole' + (on ? ' picked' : '')}>
+                <div className="bk-ph"><img src="/website/hero.webp" alt={whole.name} />{bookings.data && nights > 0 && (free ? <span className="bk-st free">Free</span> : takenTag(till))}</div>
+                <div>
+                  <div className="bk-seal">{STAR}The whole house</div>
+                  <h3>{whole.name}</h3>
+                  <p className="faint">Only your group on the grounds. Pick how much of it:</p>
+                  <div className="bk-kinds">{exKinds.map((x, j) => (
+                    <button type="button" key={x.label} className="bk-kind" aria-pressed={x === exKind} onClick={() => setExOn(j)}>
+                      <span><b>{x.label}</b><small>{EX_NOTE[j] || ''}</small></span><em className="num">{pesoWhole(x.price)}</em></button>))}</div>
+                  <div className="bk-foot"><div className="bk-pr num"><b><Count value={exKind.price} /></b> <span>a day</span></div>
+                    {free ? addBtn(on, () => toggleVenue(whole.id), whole.name) : moveBtn(till)}</div>
+                </div>
+              </div>
+            )
+          })()}
+        </div>
+
+        <aside className="bk-stay" aria-label="Your stay">
+          <h3>Your stay</h3>
+          <div className="bk-when num">{nights > 0 ? `${longDay(checkIn)} to ${longDay(checkOut)} · ${nightWord}` : 'Pick your dates'}</div>
+          {lines.length ? <>
+            <ul>{lines.map(l => <li key={l.id}>
+              {l.photo ? <img src={l.photo} alt="" /> : <span className="bk-ph0" />}
+              <div><b>{l.name}</b><small className="num">{pesoWhole(l.each)} a {l.per} × {nights}</small></div>
+              <button type="button" aria-label={`Take ${l.name} off`} onClick={() => drop(l.id)}>{XMARK}</button></li>)}</ul>
+            <div className="bk-tot"><span>Total<small className="num">Pay half now: {pesoWhole(Math.round(total / 2))}</small></span><b><Count value={total} /></b></div>
+            <button type="button" className="bk-go" onClick={goOn}>Continue</button>
+          </> : <div className="bk-nothing">Nothing picked yet.<br />Tap Add on a room or venue.</div>}
+          <div className="bk-steps"><span className="now">Pick</span><span>Your details</span><span>Pay</span><span>Done</span></div>
+        </aside>
+      </div>
+
+      <div className={'bk-dock' + (lines.length ? ' on' : '')} aria-hidden={!lines.length}>
+        <div className="num">{lines.length} picked · {nightWord}<b><Count value={total} /></b></div>
+        <button type="button" tabIndex={lines.length ? 0 : -1} onClick={goOn}>Continue</button>
+      </div>
+    </div>
+  )
 
   return (
     <div className="dw">
+      {reserve || <>
       <nav className={solid ? 'solid' : ''}>
         <div className="wrap">
           <a className="brand" href="#top"><img src={logo} alt="" />Daweez</a>
           <div className={'links' + (solid && here ? ' marked' : '')} ref={links}>
             <span className="mark" aria-hidden="true" />
-            <a href="#rooms">Rooms</a><a href="#look">Look around</a><a href="#events">Events</a>
+            <a href="#look">Look around</a><a href="#events">Events</a>
             {whole && <a href="#exclusive" className="xl">Exclusive</a>}<a href="#faq">FAQ</a><a href="#find">Find us</a>
-            <a className="cta" href="#rooms">Book</a>
+            <a className="cta" href="?book=rooms" onClick={e => openBook('rooms', e)}>Reserve</a>
           </div>
         </div>
       </nav>
@@ -327,15 +545,18 @@ function Site() {
       <header className="hero" id="top" ref={heroRef}>
         <img className="bg" src="/website/hero.webp" alt="Daweez Pension House at dusk" />
         <div className="wrap">
-          <h1>Where comfort feels <em>like home.</em></h1>
-          <p>10 rooms, a vacation house and a garden for your event.</p>
-          {whole && <a className="ribbon" href="#exclusive"><b>Exclusive</b>Have the whole house →</a>}
+          <div className="kick">Tandag City · Surigao del Sur</div>
+          <h1 className="ww"><span className="lt"><W i={0}>Where</W> <W i={1}>comfort</W></span>
+            <span className="hv"><W i={2}>feels</W> <W i={3}>like</W> <span className="u w" style={{ animationDelay: '.65s' }}>home.<svg viewBox="0 0 200 12" preserveAspectRatio="none" aria-hidden="true"><path d="M3 8 C 50 2, 120 2, 197 7" /></svg></span></span></h1>
+          <div className="hrow">
+            {cheapest > 0 && <span className="from num">Rooms from <b>{pesoWhole(cheapest)}</b> a night</span>}
+            <a className="chat" href={MESSENGER} target="_blank" rel="noopener">{CHAT}Message us</a>
+          </div>
         </div>
-        <div className="where">TANDAG CITY · SURIGAO DEL SUR</div>
       </header>
 
       <div className="wrap bar">
-        <form autoComplete="off" onSubmit={e => { e.preventDefault(); if (!nights) return; go('rooms') }}>
+        <form autoComplete="off" onSubmit={e => { e.preventDefault(); if (nights) openBook('rooms') }}>
           <label className="date" onClick={openCalendar}><span>Check in</span><input type="date" min={today} value={checkIn} onChange={e => e.target.value && changeIn(e.target.value)} /></label>
           <label className="date" onClick={openCalendar}><span>Check out</span><input type="date" min={addDays(checkIn, 1)} value={checkOut} onChange={e => e.target.value && setCheckOut(e.target.value)} /></label>
           <button type="submit">See rooms</button>
@@ -345,59 +566,26 @@ function Site() {
         <p className="hint num" key={`${checkIn}${checkOut}`}>{nights > 0 ? `${nights} night${nights > 1 ? 's' : ''}, ${longDay(checkIn)} to ${longDay(checkOut)}` : 'Check-out comes after check-in.'}</p>
       </div>
 
-      <section id="rooms"><div className="wrap">
-        <div className="head">
-          <div><div className="eyebrow">Rooms</div><h2>Pick your room</h2></div>
-          <div className="chips">{FILTERS.map(([f, label]) => <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>{label}</button>)}</div>
-        </div>
-        <div className="rooms" key={filter}>
-          {rooms.isLoading && [0, 1, 2].map(i => <div key={i} className="skel" />)}
-          {rooms.isError && <p className="empty">The rooms can't be shown right now. Call us on {PHONE} and we'll tell you what's free.</p>}
-          {rooms.data && (() => {
-            const shown = types.filter(t => fits(filter, t.sleeps))
-            if (!shown.length) return <p className="empty">No room this size. Call us on {PHONE}.</p>
-            return shown.map((t, i) => {
-              const free = nights ? freeOf(t) : t.rooms
-              const nos = t.rooms.map(r => r.room_number)
-              const till = !free.length ? occupiedTill(t.rooms[0], checkIn, checkOut, bookings.data || []) : null
-              const photo = photoOf(t.rooms)
-              return (
-                <button key={t.rooms[0].id} className={'room' + (free.length ? '' : ' busy')} style={{ animationDelay: i * 50 + 'ms' }} disabled={!free.length}
-                  onClick={e => setAsk({ id: free[0].id, title: t.name, photo, price: t.price, venue: false, from: e.currentTarget.getBoundingClientRect() })}>
-                  <div className="ph">
-                    {photo ? <img src={photo} alt={t.name} loading="lazy" /> : <div className="no"><span>{nos[0]}</span></div>}
-                    {bookings.data && nights > 0 && (free.length
-                      ? <span key="free" className="tag">{t.rooms.length > 1 ? `${free.length} available${onDay}` : `Available${onDay}`}</span>
-                      : <span key="busy" className="tag busy">{till ? `Occupied till ${longDay(till)}` : 'Occupied'}</span>)}
-                    {t.breakfast && <span className="bfp num">{CUP}{pesoWhole(t.price + t.breakfast)} with breakfast</span>}
-                    {nos.length > 1 && <span className="cnt">{nos.length} rooms</span>}
-                    {free.length > 0 && <span className="res">Reserve</span>}
-                  </div>
-                  <div className="row"><h3>{nos.length > 1 ? 'Rooms' : 'Room'} {nos.join(', ')}</h3><span className="pr num">{pesoWhole(t.price)}<small> a night</small></span></div>
-                  <div className="meta"><span>{t.name}</span>
-                    <span className="ppl" title={`Up to ${t.sleeps}`} aria-label={`Up to ${t.sleeps} people`}>{Array.from({ length: t.sleeps }, (_, k) => <i key={k}>{PERSON}</i>)}</span></div>
-                </button>
-              )
-            })
-          })()}
-        </div>
-
-        {shortOn && (
-          <div className="short">
-            <div className="sp">
-              {shortOn.photo && <img src={shortOn.photo} alt="A short-stay room" loading="lazy" />}
-              <span className="clock" style={{ '--h': shortOn.h } as React.CSSProperties} aria-hidden="true"><b>{shortOn.h}h</b></span>
+      {/* The kinds of reservation, each a colour and an icon, the same as Reserve's tabs (Sebastian, 2026-12-01: "make it
+          distinguishable that rooms, venues, and exclusive are different types of reservations"). */}
+      <div className="wrap kstrip">
+        {TABS.map(t => {
+          const tiles: [string | undefined, string, string][] =
+            t.k === 'rooms' ? [[photoOf(roomList.filter(r => r.room_number === 5)) || photoOf(roomList), `${roomList.length || 10} rooms`, cheapest ? `from ${pesoWhole(cheapest)} a night` : '']]
+            : t.k === 'venues' ? [vh, garden].filter(Boolean).map(v => [venuePhoto(v!.id), v!.name, `${v!.id === vh?.id ? 'from ' : ''}${pesoWhole(v!.base_price)} a day`])
+            : t.k === 'short' ? (short.length ? [[short[0].photo, `Rooms ${[...new Set(short.flatMap(s => s.sell.map(r => r.room_number)))].sort((a, b) => a - b).join(', ')}`, `${short.map(s => s.h).join(', ')} hours · from ${pesoWhole(Math.min(...short.map(s => s.price)))}`]] : [])
+            : whole ? [['/website/hero.webp', whole.name, `from ${pesoWhole(whole.base_price)} a day`]] : []
+          if (!tiles.length) return null
+          return (
+            <div key={t.k} className={'kgrp k-' + t.k + (t.k === 'venues' ? ' two' : '')}>
+              <div className="kh">{t.ic}{t.t}<small>{t.per}</small></div>
+              <div className="ktiles">{tiles.map(([src, b, s]) => (
+                <a key={b} className="ktile" href={'?book=' + t.k} onClick={e => openBook(t.k, e)}>
+                  <div className="kph">{src ? <img src={src} alt="" loading="lazy" /> : <div className="no" />}</div><b>{b}</b><small className="num">{s}</small></a>))}</div>
             </div>
-            <div className="sb">
-              <div className="eyebrow">Short stay</div>
-              <h3>Just a few hours?</h3>
-              <Slide className="hrs" items={short.map(s => `${s.h} hrs`)} on={short.indexOf(shortOn)} pick={setHrsOn} />
-              <div className="sprice"><Count value={shortOn.price} /><small>Room{shortOn.nos.length > 1 ? 's' : ''} {shortOn.nos.join(', ')}</small></div>
-              <button className="sask" onClick={() => go('find')}>Ask for {shortOn.h} hours</button>
-            </div>
-          </div>
-        )}
-      </div></section>
+          )
+        })}
+      </div>
 
       <section id="look"><div className="wrap">
         <div className="head rv" ref={reveal}><div><div className="eyebrow">Look around</div><h2>Inside Daweez</h2></div></div>
@@ -425,7 +613,7 @@ function Site() {
                   <h3>{vh.name}</h3>
                   {vhKinds.length > 1 && <Slide className="kinds" items={vhKinds.map(k => k.label)} on={vhKinds.indexOf(vhKind)} pick={setKind} />}
                   <div className="price"><Count value={vhKind.price} /><small>a day</small>
-                    <button className="ask" onClick={askVh}>Ask</button></div>
+                    <button className="ask" onClick={askVh}>Reserve</button></div>
                   <div className="what">{VH_NOTE[vhKinds.indexOf(vhKind)] || ''}</div>
                 </div>
               </div>
@@ -435,8 +623,8 @@ function Site() {
               const cover = pics && `/website/${pics[0]}.webp`
               return (
               <button key={v.id} className="cell" onClick={e => pics
-                ? setGal({ title: v.name, photos: pics, at: 0, from: e.currentTarget.getBoundingClientRect(), ask: e2 => askVenue(v, e2, v.name, cover) })
-                : askVenue(v, e, v.name)}>
+                ? setGal({ title: v.name, photos: pics, at: 0, from: e.currentTarget.getBoundingClientRect(), ask: e2 => askVenue(v, e2) })
+                : askVenue(v, e)}>
                 {pics ? <><img src={cover} alt={v.name} loading="lazy" /><span className="pics">{PICS_ICON}{pics.length}</span></> : <div className="none">G</div>}
                 <div className="in"><h3>{v.name}</h3><b className="num">{pesoWhole(v.base_price)}</b></div>
               </button>
@@ -473,7 +661,7 @@ function Site() {
               {exKinds.length > 1 && <Slide className="ekinds" items={exKinds.map(k => k.label)} on={exKinds.indexOf(exKind)} pick={setExOn} />}
               <p className="xinc">Every room and the Gazebo <span className={'xmore' + (exKind.key ? ' on' : '')}>+ the Vacation House &amp; Garden</span></p>
               <div className="xfoot"><span className="xprice"><Count value={exKind.price} /></span><small>a day</small>
-                <button className="ask" onClick={e => askVenue(whole, e, exKind.key ? `${whole.name}, everything` : whole.name, '/website/hero.webp', exKind)}>Ask</button></div>
+                <button className="ask" onClick={e => askVenue(whole, e)}>Reserve</button></div>
             </div>
           </div>
         </section>
@@ -511,10 +699,11 @@ function Site() {
 
       <footer><div className="wrap"><a className="brand" href="#top"><img src={logo} alt="" />Daweez Pension House</a><span>Open 24 hours. {TOWN}.</span></div>
       </footer>
+      </>}
 
       {ask && <RequestSheet ask={ask} checkIn={checkIn} checkOut={checkOut}
-        rooms={rooms.data || []} venues={venues.data || []}
-        free={(rooms.data || []).filter(r => !bookings.data || isRoomAvailable(r.id, checkIn, checkOut, bookings.data))} onClose={() => setAsk(null)} />}
+        rooms={roomList} venues={venues.data || []}
+        free={freeRooms} onClose={() => setAsk(null)} />}
       {look && <Lightbox {...look} onClose={() => setLook(null)} />}
       {gal && <Gallery {...gal} onClose={() => setGal(null)} />}
     </div>
@@ -654,7 +843,7 @@ function RequestSheet({ ask, checkIn, checkOut, rooms, venues, free, onClose }: 
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
-  const [stay, setStay] = useState<Room[]>(() => ask.venue ? [] : rooms.filter(r => r.id === ask.id))
+  const [stay, setStay] = useState<Room[]>(() => ask.venue ? [] : rooms.filter(r => (ask.rooms || [ask.id]).includes(r.id)))
   const [adding, setAdding] = useState(false)
   // How many are coming is asked here (Sebastian, 2026-11-23), up to what the rooms picked sleep.
   const most = stay.reduce((n, r) => n + r.capacity, 0) || 1
