@@ -195,6 +195,8 @@ export function useBookings() {
     stayHours?: number
     /** The half of the day a short stay was booked for: 0 the morning, 1 the afternoon. */
     stayHalf?: 0 | 1
+    /** A short stay's check-in time, `HH:MM`. */
+    stayStart?: string
     /** Ties the rooms of one booking together — the same value on each of them. */
     groupId?: string
     /** A paper booking whose stay is already over arrives checked in and out. */
@@ -208,10 +210,10 @@ export function useBookings() {
         paymentMethod, paymentReference, paymentPlan, venueExcessHours = 0,
         paymentStatus, downpaymentPaid, balanceDue, securityDeposit,
         appliedDiscount, earlyCheckInHours, lateCheckOutHours, venueDayBlocks, notes, preparedBy, breakfastDays,
-        referenceNumber, registeredOn, paymentRecords, agreedDeposit, stayHours, stayHalf, groupId, actualCheckIn, actualCheckOut } = params
+        referenceNumber, registeredOn, paymentRecords, agreedDeposit, stayHours, stayHalf, stayStart, groupId, actualCheckIn, actualCheckOut } = params
 
       // A guest gone early no longer holds the nights they left, which may be sold now.
-      const facts = { stay_hours: stayHours, stay_half: stayHalf, actual_check_out: id ? allBookings.find(b => b.id === id)?.actual_check_out : undefined }
+      const facts = { stay_hours: stayHours, stay_half: stayHalf, stay_start: stayStart, actual_check_out: id ? allBookings.find(b => b.id === id)?.actual_check_out : undefined }
       if (roomId && !isRoomAvailable(roomId, checkIn, checkOut, bookings, id, facts)) {
         throw new Error('The room is already booked or blocked for these dates.')
       }
@@ -296,6 +298,7 @@ export function useBookings() {
         agreed_deposit: agreedDeposit,
         stay_hours: stayHours,
         stay_half: stayHours ? stayHalf : undefined,
+        stay_start: stayHours ? stayStart : undefined,
         group_id: groupId,
         actual_check_in: actualCheckIn,
         actual_check_out: actualCheckOut,
@@ -328,6 +331,7 @@ export function useBookings() {
           invoice_type: saved.invoice_type,
           stay_hours: newBooking.stay_hours ?? saved.stay_hours,
           stay_half: newBooking.stay_half ?? saved.stay_half,
+          stay_start: newBooking.stay_start ?? saved.stay_start,
         } : newBooking)
         const moved = saved ? await noteMove(saved, newBooking.check_in) : undefined
         return { ...updated, group_id: group, moved_from: moved }

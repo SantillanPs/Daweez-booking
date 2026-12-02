@@ -299,9 +299,11 @@ export const TimelineCell = React.memo(
       const pillWords = isBlock || agencyName || left ? pillName : stage === 'in' ? 'Occupied' : 'Reserved'
       const money = pillMoney(bill || booking)
       const inHotel = !isBlock && stage === 'in'
-      // A short stay's leave time is its noted check-in plus its hours (#7, 2026-10-24); until
-      // the check-in is noted it shows only its hours.
+      // A short stay's leave time is its check-in plus its hours (#7, 2026-10-24): the time typed on
+      // the bill, or the check-in noted. With neither, a stay still to come or in its day asks for
+      // the time with "time?" (option C of the "Short stay start time" mock, 2026-12-02).
       const freeAt = booking.stay_hours && !booking.actual_check_out ? shortStayOut(booking) : null
+      const askTime = !!booking.stay_hours && !freeAt && !isBlock && booking.status !== 'cancelled' && !booking.actual_check_out && stage !== 'out'
       const narrow = span < 2
       const channel = channelOf(booking)
       // a guest who asked on the website or Messenger, the way a booking site's stay wears its mark (2026-11-19)
@@ -381,7 +383,7 @@ export const TimelineCell = React.memo(
                   initials, without AM/PM to fit; its hours until the check-in is noted. */}
               {!!booking.stay_hours && (
                 <span className={'relative text-[12px] font-semibold leading-4 tabular-nums ' + (timeUp ? 'text-gold-800' : 'text-muted')}>
-                  {freeAt ? clockLabel(freeAt).replace(/ [AP]M$/, '') : booking.stay_hours + 'h'}
+                  {freeAt ? clockLabel(freeAt).replace(/ [AP]M$/, '') : askTime ? <span className="text-gold-800">time?</span> : booking.stay_hours + 'h'}
                 </span>
               )}
             </>) : (<>
@@ -407,7 +409,7 @@ export const TimelineCell = React.memo(
               <span className={'relative text-[12px] font-semibold truncate leading-4 ' + money.className}>
                 {timeUp && freeAt
                   ? <span key="up" className="inline-block animate-pop text-gold-800 font-bold">Time's up</span>
-                  : (freeAt ? 'Out ' + clockLabel(freeAt) : booking.stay_hours + ' hrs') + ' · ' + money.pill}
+                  : <>{freeAt ? 'Out ' + clockLabel(freeAt) : booking.stay_hours + ' hrs'}{askTime && <span className="text-gold-800"> · time?</span>}{' · ' + money.pill}</>}
               </span>
             ) : (
               <MoneyWords text={money.pill} className={money.className} />
@@ -519,6 +521,7 @@ export const TimelineCell = React.memo(
       // A block's pill reads its reason.
       prevProps.booking?.notes === nextProps.booking?.notes &&
       prevProps.booking?.stay_hours === nextProps.booking?.stay_hours &&
+      prevProps.booking?.stay_start === nextProps.booking?.stay_start &&
       prevProps.booking?.late_check_out_hours === nextProps.booking?.late_check_out_hours &&
       // The hover card shows the check-in and check-out times the desk ticked.
       prevProps.booking?.actual_check_in === nextProps.booking?.actual_check_in &&

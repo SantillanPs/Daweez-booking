@@ -5,7 +5,7 @@ import { getEffectiveNightlyPrice } from './promoMode'
 import { bookingHalves, clashIn } from './halfDays'
 
 /** What makes a booking being checked a short stay: its hours and the half it is booked for. */
-export type ShortFacts = Pick<Booking, 'stay_hours' | 'stay_half' | 'actual_check_in' | 'late_check_out_hours' | 'actual_check_out'>
+export type ShortFacts = Pick<Booking, 'stay_hours' | 'stay_half' | 'stay_start' | 'actual_check_in' | 'late_check_out_hours' | 'actual_check_out'>
 
 /** **Pension House Exclusive is the whole house** (Sebastian, 2026-11-07): the rooms and the Gazebo,
  *  and the Vacation House and the Garden too when the desk picks its kind "Vacation House & Garden"

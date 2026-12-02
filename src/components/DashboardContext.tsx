@@ -60,6 +60,7 @@ export interface DashboardDataContextValue {
     agreedDeposit?: number
     stayHours?: number
     stayHalf?: 0 | 1
+    stayStart?: string
     groupId?: string
     actualCheckIn?: string
     actualCheckOut?: string

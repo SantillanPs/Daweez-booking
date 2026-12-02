@@ -187,7 +187,8 @@ export async function submitBookingForm(p: BookingSubmitParams): Promise<Booking
         earlyCheckInHours: p.formHours?.[key]?.early,
         lateCheckOutHours: p.formHours?.[key]?.late,
         stayHours: p.stay_hours || undefined,
-        stayHalf: p.stay_hours ? p.stay_half : undefined
+        stayHalf: p.stay_hours ? p.stay_half : undefined,
+        stayStart: p.stay_hours ? p.stay_start : undefined
       })
       createdBookings.push(b)
     }
@@ -256,7 +257,8 @@ export async function submitBookingForm(p: BookingSubmitParams): Promise<Booking
         lateCheckOutHours: p.formHours?.[key]?.late,
         // The Gazebo and the Garden are sold by the hour too (2026-10-20).
         stayHours: p.stay_hours || undefined,
-        stayHalf: p.stay_hours ? p.stay_half : undefined
+        stayHalf: p.stay_hours ? p.stay_half : undefined,
+        stayStart: p.stay_hours ? p.stay_start : undefined
       })
       createdBookings.push(b)
     }

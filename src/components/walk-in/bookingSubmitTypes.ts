@@ -56,6 +56,8 @@ export interface ManualBookingInput {
   stayHours?: number
   /** The half of the day a short stay was booked for: 0 the morning, 1 the afternoon. */
   stayHalf?: 0 | 1
+  /** A short stay's check-in time, `HH:MM`. */
+  stayStart?: string
   /** Ties the rooms of one booking together — the same value on each of them. */
   groupId?: string
 }
@@ -120,6 +122,8 @@ export interface BookingSubmitParams {
   stay_hours?: number
   /** The half of the day the short stay was picked on (0 the morning, 1 the afternoon). */
   stay_half?: 0 | 1
+  /** The check-in time typed on the bill for a short stay, `HH:MM`. */
+  stay_start?: string
   /** Derived from the money on the booking — never typed in by staff. */
   derivedPaymentStatus: 'unpaid' | 'downpayment' | 'paid'
   formDownpaymentPaid: number

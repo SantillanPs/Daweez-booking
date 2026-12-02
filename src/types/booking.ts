@@ -307,6 +307,9 @@ export interface Booking {
   stay_hours?: number
   /** The half of the day a short stay was booked for: 0 the morning, 1 the afternoon. */
   stay_half?: 0 | 1
+  /** A short stay's check-in time on its check-in day, `HH:MM` (2026-12-02). Written only by
+   *  `set_booking_stay_start`; once set, the stay holds every half it reaches (`bookingHalves`). */
+  stay_start?: string
   balance_due: number      // Remaining 50% + rentals/addons + security deposit
   security_deposit: number // ₱500 flat
   breakfast_orders?: BreakfastOrder[]

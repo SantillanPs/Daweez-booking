@@ -219,6 +219,7 @@ export async function getBookings(): Promise<Booking[]> {
         // always carried this field; this read path must carry it too.
         stay_hours: b.stay_hours != null ? Number(b.stay_hours) : undefined,
         stay_half: b.stay_half != null ? (Number(b.stay_half) as 0 | 1) : undefined,
+        stay_start: b.stay_start ? String(b.stay_start).slice(0, 5) : undefined,
         // Saved by its own small writer and, until 2026-10-04, never read back — so a
         // Custom deposit figure was forgotten the moment the page was reloaded.
         agreed_deposit: b.agreed_deposit != null ? Number(b.agreed_deposit) : undefined,
@@ -291,6 +292,8 @@ function toBookingRecord(booking: Booking): Record<string, unknown> {
     // after the booking lands, like the agreed deposit above.
     stay_hours: booking.stay_hours ?? null,
     stay_half: booking.stay_half ?? null,
+    // Not read by the booking RPCs: written by `writeStayStart` after the save, like the hours.
+    stay_start: booking.stay_start ?? null,
   }
 }
 
@@ -347,6 +350,23 @@ async function writeStayHours(bookingId: string, hours?: number): Promise<void> 
   } catch (err) {
     console.error('Could not save the short-stay hours:', err)
   }
+}
+
+/**
+ * A short stay's check-in time (option C of the "Short stay start time" mock, 2026-12-02). Its own
+ * writer like the hours: a blank is never written by a save, so a stale copy cannot wipe it; the
+ * bill takes it off with `clearStayStart`. Throws, since a time that clashes is refused by the
+ * database and the desk must hear it.
+ */
+async function writeStayStart(bookingId: string, b: Pick<Booking, 'stay_hours' | 'stay_start'>): Promise<void> {
+  if (!b.stay_hours || !b.stay_start) return
+  const { error } = await supabase.rpc('set_booking_stay_start', { p_booking_id: bookingId, p_start: b.stay_start })
+  if (error) throw /overlap|exclu|23P01/i.test(error.message + error.code) ? new Error('That time runs into the next booking.') : error
+}
+
+export async function clearStayStart(bookingId: string): Promise<void> {
+  const { error } = await supabase.rpc('set_booking_stay_start', { p_booking_id: bookingId, p_start: null })
+  if (error) throw error
 }
 
 /**
@@ -419,10 +439,15 @@ export async function insertBooking(booking: Booking): Promise<Booking> {
       }
     }
     if (withId.group_id) await setBookingGroup(withId.id, withId.group_id)
+    try { await writeStayStart(withId.id, withId) } catch (e) {
+      // The time is what holds the hours it reaches: a booking made without it would leave them for sale.
+      try { await deleteBooking(withId.id) } catch { /* reported below either way */ }
+      throw e
+    }
     const saved = (data as unknown as Booking) ?? withId
     // The booking RPC does not carry the agreed deposit, the short-stay hours or the
     // group mark (see the writers above), so put them back on the row the caller caches.
-    return { ...saved, agreed_deposit: withId.agreed_deposit, stay_hours: withId.stay_hours, group_id: withId.group_id }
+    return { ...saved, agreed_deposit: withId.agreed_deposit, stay_hours: withId.stay_hours, stay_start: withId.stay_hours ? withId.stay_start : undefined, group_id: withId.group_id }
   }
 
   throw new Error('The booking could not be saved — its invoice number kept clashing. Please try again.')
@@ -435,8 +460,9 @@ export async function updateBooking(booking: Booking): Promise<Booking> {
   if (error) throw error
   await writeAgreedDeposit(booking.id, booking.agreed_deposit)
   await writeStayHours(booking.id, booking.stay_hours)
+  await writeStayStart(booking.id, booking)
   const saved = (data as unknown as Booking) ?? booking
-  return { ...saved, agreed_deposit: booking.agreed_deposit, stay_hours: booking.stay_hours }
+  return { ...saved, agreed_deposit: booking.agreed_deposit, stay_hours: booking.stay_hours, stay_start: booking.stay_hours ? booking.stay_start : undefined }
 }
 
 export async function deleteBooking(bookingId: string): Promise<void> {

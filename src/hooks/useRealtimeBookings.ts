@@ -78,6 +78,7 @@ function rowToBooking(b: Record<string, unknown>): Booking {
     // the next save, exactly like the fields the comment above warns about.
     stay_hours: b.stay_hours != null ? Number(b.stay_hours) : undefined,
     stay_half: b.stay_half != null ? (Number(b.stay_half) as 0 | 1) : undefined,
+    stay_start: b.stay_start ? String(b.stay_start).slice(0, 5) : undefined,
     agreed_deposit: b.agreed_deposit != null ? Number(b.agreed_deposit) : undefined,
   }
 }

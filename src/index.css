@@ -864,3 +864,9 @@ button:hover > .bw-door { transform: translateX(3px) rotate(-8deg); }
 .rq-stamp { animation: rq-stamp 0.5s cubic-bezier(0.2, 1.5, 0.4, 1) both; }
 @keyframes rq-stamp { 0% { opacity: 0; transform: rotate(-24deg) scale(2.2); } 55% { opacity: 1; transform: rotate(-14deg) scale(0.92); } 100% { opacity: 1; transform: rotate(-14deg) scale(1); } }
 @media (prefers-reduced-motion: reduce) { .rq-slot.pop, .rq-stamp { animation: none; } .rq-stamp { transform: rotate(-14deg); } }
+
+/* A short stay's check-in time still to type: the box glows gold a few times (option C of the
+   "Short stay start time" mock, 2026-12-02), then keeps its dashed gold line. */
+@keyframes bill-ask { 0%, 100% { background-color: transparent; } 50% { background-color: rgb(245 234 209); } }
+.bill-ask { animation: bill-ask 1.6s ease-in-out 3; }
+@media (prefers-reduced-motion: reduce) { .bill-ask { animation: none; } }

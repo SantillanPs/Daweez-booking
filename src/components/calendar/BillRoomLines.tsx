@@ -5,6 +5,10 @@ import { BreakfastPlan } from '../../types/booking'
 import { BreakfastPlanLinks } from './BreakfastParts'
 import { dateToString, addDays, pesoWhole } from '../../utils/helpers'
 import { PriceBox } from '../PriceBox'
+import { markSeen } from '../../utils/newMarks'
+import { NewTag } from '../NewMark'
+import { clockLabel, readTime } from '../../utils/shortStay'
+import { showToast } from '../../utils/toast'
 
 /**
  * **Rooms on the bill** (the mock, Sebastian, 2026-10-24): the pieces that float over the
@@ -141,10 +145,12 @@ export function KindList({ kinds, chosen, onPick }: { kinds: { key: string; labe
  * (Sebastian, 2026-10-27, the "Day or Hours" mock). Hours ask which half of the day; a half taken by
  * another booking cannot be picked, and hours with neither half free cannot either.
  */
-export function LengthList({ lengths, chosen, half, fits, onPick, onHalf }: {
+export function LengthList({ lengths, chosen, half, timed, fits, onPick, onHalf }: {
   lengths: { h: number; label: string; price: number }[]
   chosen: number
   half: 0 | 1
+  /** The stay has a check-in time, which says the half: no Morning / Afternoon to pick. */
+  timed?: boolean
   fits: (hours: number, half: 0 | 1) => boolean
   onPick: (hours: number) => void
   onHalf: (half: 0 | 1) => void
@@ -163,7 +169,7 @@ export function LengthList({ lengths, chosen, half, fits, onPick, onHalf }: {
           )
         })}
       </div>
-      {chosen > 0 && (
+      {chosen > 0 && !timed && (
         <div role="radiogroup" aria-label="Which half of the day" className="flex gap-0.5 mx-1 mt-1 pt-1.5 border-t border-ink-200 bw-rise">
           {([0, 1] as const).map(hf => (
             <button key={hf} type="button" role="radio" aria-checked={half === hf} disabled={!fits(chosen, hf)} onClick={() => onHalf(hf)}
@@ -175,6 +181,34 @@ export function LengthList({ lengths, chosen, half, fits, onPick, onHalf }: {
         </div>
       )}
     </div>
+  )
+}
+
+/**
+ * **A short stay's check-in time, typed on the bill** (Sebastian, 2026-12-02, option C of the "Short stay
+ * start time" mock). Typed the way it is said — 5, 5pm, 8:55 pm — and lit gold until it is in, since
+ * the calendar holds only the half that was tapped until then. Saved as `HH:MM` (`readTime`).
+ */
+export function StartTime({ value, onSet, ask }: { value: string; onSet: (v: string) => boolean; ask?: boolean }) {
+  const shown = value ? clockLabel(new Date(2000, 0, 1, +value.slice(0, 2), +value.slice(3, 5))) : ''
+  const [draft, setDraft] = React.useState(shown)
+  const [was, setWas] = React.useState(shown)
+  if (was !== shown) { setWas(shown); setDraft(shown) }
+  const commit = () => {
+    if (draft.trim() === shown) return
+    if (!draft.trim()) { onSet(''); return }
+    const v = readTime(draft)
+    if (!v) { showToast('Type the time like 5:00 PM.', 'error'); return }
+    if (!onSet(v)) setDraft(shown)
+  }
+  return (
+    <span className={'relative inline-flex mt-0.5 rounded ' + (value ? '' : 'bill-ask')} onPointerDown={() => markSeen('short-stay-time')}>
+      <input type="text" value={draft} onChange={e => setDraft(e.target.value)} onBlur={commit}
+        onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }}
+        autoFocus={ask && !value} placeholder="e.g. 5:00 PM" aria-label="Check-in time" data-track="short stay check-in time"
+        className="w-[96px] bg-transparent px-0.5 py-px text-[16px] sm:text-[12.5px] font-bold text-ink-900 tabular-nums border-0 border-b-[1.5px] border-dashed border-gold-400 focus:border-solid focus:bg-gold-100 outline-none placeholder:font-medium placeholder:text-paper-400" />
+      <NewTag id="short-stay-time" />
+    </span>
   )
 }
 

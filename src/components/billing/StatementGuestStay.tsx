@@ -1,5 +1,5 @@
 import { Booking, Room, Venue, RateConfig } from '../../types/booking'
-import { shortStayLine, stayHoursOf } from '../../utils/shortStay'
+import { shortStayIn, shortStayLine, stayHoursOf } from '../../utils/shortStay'
 import { fmtTime } from './stayLines'
 import { SectionName } from './StatementShell'
 
@@ -134,13 +134,13 @@ export function StatementGuestStay({ booking, rooms, venues, rates, roomsLabel =
             <p className={label}>Check in</p>
             {day('in', dayOf(b.check_in, b.actual_check_in))}
             <p className={info}>
-              {timeOf(b.actual_check_in) || (stayHours === 0 && <><span className={label}>Standard</span> {fmtTime(rates.standardCheckInTime)}</>)}
+              {timeOf(stayHours ? shortStayIn(b) : b.actual_check_in) || (stayHours === 0 && <><span className={label}>Standard</span> {fmtTime(rates.standardCheckInTime)}</>)}
             </p>
           </div>
           {stayHours > 0 ? (
             <div className="col-span-2">
               <p className={label}>Short stay</p>
-              <p className="text-[12.5px] font-bold text-ink-900 leading-tight">{shortStayLine(b.actual_check_in, stayHours, Number(b.late_check_out_hours || 0))}</p>
+              <p className="text-[12.5px] font-bold text-ink-900 leading-tight">{shortStayLine(shortStayIn(b), stayHours, Number(b.late_check_out_hours || 0))}</p>
             </div>
           ) : (
             <>
