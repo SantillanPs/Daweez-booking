@@ -30,7 +30,7 @@ export type CreateManual = (p: {
   referenceNumber?: string; registeredOn?: string
   paymentMethod?: string; downpaymentPaid?: number; balanceDue?: number
   paymentStatus?: 'unpaid' | 'downpayment' | 'paid'; paymentRecords?: Booking['payment_records']
-  preparedBy?: string; breakfastIncluded?: boolean; stayHours?: number; stayHalf?: 0 | 1; groupId?: string
+  preparedBy?: string; breakfastIncluded?: boolean; stayHours?: number; stayHalf?: 0 | 1; groupId?: string; invoiceNumber?: string
   eventAddons?: EventAddons; actualCheckIn?: string; actualCheckOut?: string
 }) => Promise<Booking>
 
@@ -180,6 +180,7 @@ export function LogOldBill({ rooms, venues, bookings, createManualBooking, onClo
       // A stay that is already over is logged as over: checked in and out at the standard times.
       const today = dateToString(new Date())
       const at = (iso: string, h: number) => { const d = parseDay(iso); d.setHours(h); return d.toISOString() }
+      let sharedInvoiceNumber: string | undefined
       for (let i = 0; i < n; i++) {
         const [id, s] = list[i]
         const records: PaymentRecord[] = i > 0 ? [] : paid.map(p => ({
@@ -188,10 +189,11 @@ export function LogOldBill({ rooms, venues, bookings, createManualBooking, onClo
           ...(preparedBy.trim() ? { prepared_by: preparedBy.trim() } : {}),
         }))
         const ea = addons[id]
-        await createManualBooking({
+        const created = await createManualBooking({
           roomId: s.type === 'room' ? id : undefined,
           venueId: s.type === 'venue' ? id : undefined,
           groupId,
+          invoiceNumber: sharedInvoiceNumber,
           guestName: guestName.trim(),
           guestEmail: 'admin@daweez-booking.vercel.app',
           guestPhone: guestPhone.trim() || 'None',
@@ -216,6 +218,7 @@ export function LogOldBill({ rooms, venues, bookings, createManualBooking, onClo
             actualCheckOut: isShort ? at(s.checkIn, 14 + hours) : at(s.checkOut, 12),
           } : {}),
         })
+        if (!sharedInvoiceNumber && created.invoice_number) sharedInvoiceNumber = created.invoice_number
       }
     } catch (err) {
       setLogged(false)

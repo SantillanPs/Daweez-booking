@@ -242,6 +242,7 @@ function toBookingRecord(booking: Booking): Record<string, unknown> {
     id: booking.id,
     room_id: booking.room_id || null,
     venue_id: booking.venue_id || null,
+    group_id: booking.group_id || null,
     guest_name: booking.guest_name,
     guest_email: booking.guest_email,
     guest_phone: booking.guest_phone,
@@ -417,9 +418,10 @@ export async function insertBooking(booking: Booking): Promise<Booking> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const { data, error } = await supabase.rpc('book_booking', { p_booking: record })
     if (error) {
-      // Race on the sequential invoice number → bump and retry.
-      const isInvoiceConflict = withId.invoice_number &&
-        (error.code === '23505' || /duplicate key/i.test(String(error.message || '')))
+      // Race on the sequential invoice number → bump and retry (only when we minted it,
+      // never when reusing a group's shared bill number).
+      const isInvoiceConflict = withId.invoice_number && !booking.invoice_number &&
+        (error.code === '23505' || /bookings_invoice_number_per_bill|duplicate key/i.test(String(error.message || '')))
       if (isInvoiceConflict) {
         withId.invoice_number = await nextInvoiceNumber()
         record.invoice_number = withId.invoice_number

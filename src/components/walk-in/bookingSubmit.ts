@@ -5,6 +5,7 @@ import { BookingSubmitParams, BookingSubmitResult } from './bookingSubmitTypes'
 import { editedMoney } from './bookingEditMoney'
 import { randomUUID } from '../../utils/helpers'
 import { unitOfLine } from '../../utils/bookingGroup'
+import { setBookingGroup } from '../../utils/db'
 import { moveChannelRef } from '../../utils/channelStay'
 
 // The param and result shapes live in `bookingSubmitTypes`, and the payment logic in
@@ -80,13 +81,11 @@ export async function submitBookingForm(p: BookingSubmitParams): Promise<Booking
   const severalUnits = Object.keys(p.unitSelections).length > 1
   const groupId = p.editingBookings?.find(eb => eb.group_id)?.group_id
     || (severalUnits ? 'grp-' + randomUUID() : undefined)
-  // Each room has its OWN invoice number (the database requires them unique). The form
-  // shows one number box, so on a several-room correction every room keeps its own —
-  // sending the first room's number to all of them was refused as a duplicate.
-  const invoiceFor = (existing?: Booking) =>
-    existing
-      ? ((p.editingBookings?.length || 0) > 1 ? existing.invoice_number : (p.formInvoiceNumber || existing.invoice_number))
-      : undefined
+  // One booking, one bill number: every room and venue in a group shares the same invoice_number.
+  // In edit mode, keep the existing bill's number (even when adding new rooms/venues).
+  // For a new multi-room booking, the first row gets the fresh number and the rest reuse it.
+  let sharedInvoiceNumber: string | undefined =
+    p.formInvoiceNumber || p.editingBookings?.find(eb => eb.invoice_number)?.invoice_number || undefined
 
   // Charges written on the bill go on the first unit. A correction from the bill sends
   // every unit what it now holds — the first all of them, the rest none — or a charge
@@ -117,6 +116,14 @@ export async function submitBookingForm(p: BookingSubmitParams): Promise<Booking
   }
 
   try {
+    // If a single-unit booking is becoming a multi-unit group, stamp `groupId` onto its existing
+    // row(s) up front so any newly inserted room/venue can share its `invoice_number` immediately.
+    if (groupId && p.editingBookings) {
+      for (const eb of p.editingBookings) {
+        if (eb.group_id !== groupId) await setBookingGroup(eb.id, groupId)
+      }
+    }
+
     // 2. Loop to create or update room bookings
     let isFirstRoom = true
     for (const key of Array.from(p.formRoomIds)) {
@@ -142,7 +149,7 @@ export async function submitBookingForm(p: BookingSubmitParams): Promise<Booking
 
       const b = await p.createManualBooking({
         id: existingBooking?.id,
-        invoiceNumber: invoiceFor(existingBooking),
+        invoiceNumber: sharedInvoiceNumber,
         groupId,
         roomId,
         guestName: cleanGuestName,
@@ -190,6 +197,7 @@ export async function submitBookingForm(p: BookingSubmitParams): Promise<Booking
         stayHalf: p.stay_hours ? p.stay_half : undefined,
         stayStart: p.stay_hours ? p.stay_start : undefined
       })
+      if (!sharedInvoiceNumber && b.invoice_number) sharedInvoiceNumber = b.invoice_number
       createdBookings.push(b)
     }
 
@@ -221,7 +229,7 @@ export async function submitBookingForm(p: BookingSubmitParams): Promise<Booking
 
       const b = await p.createManualBooking({
         id: existingBooking?.id,
-        invoiceNumber: invoiceFor(existingBooking),
+        invoiceNumber: sharedInvoiceNumber,
         groupId,
         venueId,
         guestName: cleanGuestName,
@@ -260,6 +268,7 @@ export async function submitBookingForm(p: BookingSubmitParams): Promise<Booking
         stayHalf: p.stay_hours ? p.stay_half : undefined,
         stayStart: p.stay_hours ? p.stay_start : undefined
       })
+      if (!sharedInvoiceNumber && b.invoice_number) sharedInvoiceNumber = b.invoice_number
       createdBookings.push(b)
     }
 

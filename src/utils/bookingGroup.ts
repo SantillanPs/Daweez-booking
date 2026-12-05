@@ -2,11 +2,10 @@ import { Booking } from '../types/booking'
 
 // ONE BOOKING, SEVERAL ROOMS.
 //
-// A booking of several rooms is one row per room, and each row has its own invoice
-// number (the database requires them to be unique). What ties the rows together is
-// `group_id` — the same value on every row made in one sitting. The bill, the edit form
-// and the booking panel all ask this one function which rooms belong together, so a
-// family's two rooms (or an agency's five) are one booking everywhere.
+// A booking of several rooms is one row per room, all sharing one `group_id` and one
+// `invoice_number`. The bill, the edit form and the booking panel all ask this one
+// function which rooms belong together, so a family's two rooms (or an agency's five)
+// are one booking everywhere.
 
 /**
  * Every room of the booking `booking` belongs to, itself included, in the order the
