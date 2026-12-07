@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { X, BedDouble, CalendarDays, Moon, Users, Clock, Coffee, Phone, Wallet, Copy, Link2, Check, Receipt, CircleCheck, Bell } from 'lucide-react'
 import { Booking, Room, Venue } from '../../types/booking'
@@ -116,21 +116,28 @@ export function RequestPanel({ request: r, rooms, venues, bookings, urgent, wait
     )
   }
 
-  // **The money is found before anything is confirmed** (Sebastian, 2026-11-27: "a payment confirmed step, only then
-  // does it add to the bill"; mock A): the desk types the last 4 of the reference they see in the app. Only once it
-  // matches do the buttons appear. Money already on the booking, or confirmed before, needs nothing.
-  const ref = digits(r.pay_reference)
-  const last4 = ref.slice(-4)
-  const [typed, setTyped] = useState('')
-  const [nope, setNope] = useState(0)
+  // **The money is found before anything is confirmed** (Option D, 2026-12-08): the desk holds
+  // the button for ~0.75s once they see the payment in GCash/bank, stamping RECEIVED and unlocking Book.
   const [stamped, setStamped] = useState(false)
+  const [holding, setHolding] = useState(false)
+  const holdTimer = useRef<number | null>(null)
   const checked = !paid || !!found?.moneyOn || !!r.pay_confirmed_at || stamped
-  const type = (v: string) => {
-    const d = v.replace(/\D/g, '').slice(0, 4)
-    setTyped(d)
-    if (d.length < 4) return
-    if (d === last4) setTimeout(() => setStamped(true), 220)
-    else { setNope(n => n + 1); setTimeout(() => setTyped(''), 380) }
+  useEffect(() => () => { if (holdTimer.current) window.clearTimeout(holdTimer.current) }, [])
+  const startHold = () => {
+    if (checked || holding) return
+    setHolding(true)
+    holdTimer.current = window.setTimeout(() => {
+      holdTimer.current = null
+      setHolding(false)
+      setStamped(true)
+    }, 760)
+  }
+  const cancelHold = () => {
+    if (holdTimer.current) {
+      window.clearTimeout(holdTimer.current)
+      holdTimer.current = null
+    }
+    setHolding(false)
   }
 
   const copy = () => {
@@ -221,26 +228,30 @@ export function RequestPanel({ request: r, rooms, venues, bookings, urgent, wait
               {found?.moneyOn && <span className="flex items-center gap-1.5 text-[12px] font-semibold text-emerald-700"><Receipt className="w-3.5 h-3.5" />{found.moneyOn.receipt_number}</span>}
             </div>
           </div>
-          {!checked && (last4.length === 4 ? (
-            <label className="grid justify-items-center gap-2 border-t-[1.5px] border-dashed border-gold-200 pt-3">
-              <span className="text-[13px] font-semibold text-gold-800">Last 4 of the ref in {way}</span>
-              {/* The shake restarts by remounting the slots only: the box keeps its focus for the next try. */}
-              <span className="relative">
-              <span key={nope} className={'flex items-center gap-1.5 ' + (nope ? 'animate-shake' : '')}>
-                {[0, 1, 2, 3].map(i => (
-                  <span key={i + (typed[i] || '')} className={'rq-slot grid place-items-center w-10 h-12 rounded-lg bg-card font-display text-[20px] font-bold tabular-nums text-main ' + (typed[i] ? 'pop ' : '') + (typed.length === 4 && typed === last4 ? 'ring-[1.5px] ring-emerald-700 text-emerald-700' : i === typed.length ? 'ring-2 ring-gold-600' : 'ring-[1.5px] ring-gold-200')}>{typed[i] || ''}</span>
-                ))}
-              </span>
-                <input value={typed} onChange={e => type(e.target.value)} inputMode="numeric" autoComplete="off" maxLength={4} placeholder="e.g. 5570"
-                  aria-label={'Last 4 digits of the reference in ' + way} className="absolute inset-0 w-full opacity-0 text-[16px] cursor-text" />
-              </span>
-            </label>
-          ) : (
-            // No reference to match against: the desk says they found it.
-            <button type="button" onClick={() => setStamped(true)} className="min-h-11 border-t-[1.5px] border-dashed border-gold-200 text-[14px] font-bold text-gold-800 hover:text-main cursor-pointer">
-              Found it in {way}
-            </button>
-          ))}
+          {!checked && (
+            <div className="border-t-[1.5px] border-dashed border-gold-200 pt-3">
+              <button
+                type="button"
+                data-holding={holding ? 'true' : undefined}
+                onContextMenu={e => e.preventDefault()}
+                onPointerDown={e => { if (e.button !== 0) return; e.preventDefault(); startHold() }}
+                onPointerUp={cancelHold}
+                onPointerLeave={cancelHold}
+                onPointerCancel={cancelHold}
+                onBlur={cancelHold}
+                onKeyDown={e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); startHold() } }}
+                onKeyUp={e => { if (e.key === ' ' || e.key === 'Enter') cancelHold() }}
+                aria-label={'Hold to confirm ' + pesoWhole(r.pay_amount!) + ' seen in ' + way}
+                className="rq-hold-btn relative w-full h-12 rounded-xl bg-card border-[1.5px] border-gold-500 overflow-hidden select-none touch-none cursor-pointer grid place-items-center active:scale-[0.99] transition-transform"
+              >
+                <span aria-hidden="true" className="rq-hold-fill absolute inset-0 bg-emerald-700 pointer-events-none" />
+                <span className={'relative z-10 inline-flex items-center gap-2 text-[13.5px] font-extrabold transition-colors duration-150 ' + (holding ? 'text-white' : 'text-ink-900')}>
+                  <Check className="w-4 h-4 shrink-0" strokeWidth={2.8} aria-hidden="true" />
+                  Hold · Seen {pesoWhole(r.pay_amount!)} in {way}
+                </span>
+              </button>
+            </div>
+          )}
           </div>
         ) : cashInPerson ? (
           // Paying cash at the hotel (the website, 2026-11-26): Option A · Cash Bill Tile.
