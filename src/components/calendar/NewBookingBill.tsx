@@ -1,7 +1,7 @@
 import React, { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Banknote, Building2, Check, ChevronDown, Coffee, Pencil, Plus, Tag, Trash2, Undo2, X } from 'lucide-react'
+import { Banknote, Building2, Check, ChevronDown, Clock, Coffee, Pencil, Plus, Tag, Trash2, Undo2, X } from 'lucide-react'
 import { Booking, BillCharge, BreakfastPlan, Companion, EquipmentRental, EventAddons, ExclusiveLess, PartnerDeal, Room, Venue } from '../../types/booking'
 import { buildStatement, StatementLineItem, shortDate } from '../../utils/statement'
 import { dateToString, normalizeVenueId, randomUUID, addDays, parseDay, pesoWhole } from '../../utils/helpers'
@@ -23,7 +23,7 @@ import { lastReceptionist, rememberReceptionist, staffNamesOf } from '../../util
 import { getInstitutions, insertInstitution } from '../../utils/institutions'
 import { StatementShell, BrandHeader, SectionName } from '../billing/StatementShell'
 import { StatementChargesTable } from '../billing/StatementChargesTable'
-import { Floating, UnitList, UnitOption, KindList, LengthList, BreakfastList, MonthPick, MorningPick, StartTime } from './BillRoomLines'
+import { Floating, UnitList, UnitOption, KindList, LengthList, BreakfastList, MonthPick, MorningPick, ClockPick } from './BillRoomLines'
 import { EXCLUSIVE_ID, exclusiveLess, isRoomAvailable, isVenueRangeAvailable } from '../../utils/availability'
 import { venueHoursOf } from '../../utils/venueHours'
 import { markSeen as sawFeature } from '../../utils/newMarks'
@@ -185,6 +185,7 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const nameBox = useRef<HTMLInputElement>(null)
+  const timeBox = useRef<HTMLButtonElement>(null)
   const sheet = useRef<HTMLDivElement>(null)
   // The lists float inside the bill's own sheet, so they are drawn once it is there. One ref for
   // the life of the bill: a new one each render set the sheet again and drew the bill twice a key.
@@ -209,7 +210,7 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
   useEffect(() => { if (!went) return; const t = setTimeout(() => setWent(null), 7000); return () => clearTimeout(t) }, [went])
   // Everything tapped on the bill opens in one floating box (Sebastian, 2026-10-27, the "Bill pop-ups" mock);
   // `v` is the rate it opens on.
-  const [pop, setPop] = useState<{ kind: 'swap' | 'add' | 'kind' | 'len' | 'bf' | 'bfDays' | 'in' | 'out' | 'rate' | 'bfPrice' | 'disc' | 'staff' | 'to'; id: string; at: HTMLElement; v?: number } | null>(null)
+  const [pop, setPop] = useState<{ kind: 'swap' | 'add' | 'kind' | 'len' | 'bf' | 'bfDays' | 'in' | 'out' | 'rate' | 'bfPrice' | 'disc' | 'staff' | 'to' | 'time'; id: string; at: HTMLElement; v?: number } | null>(null)
   const [fresh, setFresh] = useState<string | null>(null)
   // The room whose trash was tapped once and now asks "Remove".
   const [asking, setAsking] = useState<string | null>(null)
@@ -483,11 +484,14 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
   // booked the Gazebo for a day when the guest wanted 4 hours w/ aircon, and never found the "1" under No. of night).
   const lenOnName = (key: string) => list.length === 1 && venues.some(v => v.id === unitOfLine(key)) && lengthsOf(key).length > 1
   // Whether these hours fit in that half of the day, beside the other bookings.
-  const fits = (key: string, h: number, hf: 0 | 1, st = start) => {
-    const id = unitOfLine(key), ci = units[0]?.[1].checkIn
-    if (!ci) return false
+  const fitsOn = (key: string, ci: string, h: number, hf: 0 | 1, st = start) => {
+    const id = unitOfLine(key)
     const facts = { stay_hours: h, stay_half: hf, stay_start: st || undefined }
     return rooms.some(r => r.id === id) ? isRoomAvailable(id, ci, nextDay(ci), others, undefined, facts) : isVenueRangeAvailable(id, ci, nextDay(ci), others, undefined, facts)
+  }
+  const fits = (key: string, h: number, hf: 0 | 1, st = start) => {
+    const ci = units[0]?.[1].checkIn
+    return ci ? fitsOn(key, ci, h, hf, st) : false
   }
   // A time that runs into the next booking is not taken: the room is not the desk's to give twice.
   const setStartTime = (v: string): boolean => {
@@ -545,6 +549,11 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
     const ed = editing?.[0]
     const bookingsNow = live?.active ?? bookings
     if (!to && !guestName.trim()) { if (!live) want(nameBox.current); return }
+    if (!editing && isShort && !start) {
+      want(timeBox.current)
+      if (timeBox.current) setPop({ kind: 'time', id: '', at: timeBox.current })
+      return
+    }
     if (list.length === 0) { setError('Pick the room and the dates on the calendar first.'); return }
     setError(''); setSaving(true)
     const plan = ed ? ed.payment_plan || 'reservation' : !paid ? 'reservation' : paid.amount >= total ? 'full' : 'custom'
@@ -894,12 +903,15 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
       </td>
     )
     if (isShort && it.key.endsWith('-stay')) {
-      const id = list[0][0]
+      const [id, s] = list[0]
+      const name = unitName(id, s)
       return (
-        <tr key={id + it.amount} className={fresh === id ? 'bill-ink' : undefined}>
-          <td className={cell + ' pl-0 text-left !whitespace-normal'}>{lenOnName(id) ? <>{unitName(id, list[0][1])}{lenChip(id)}</> : it.description}</td>
+        <tr key={id + s.checkIn + s.checkOut + it.amount} className={fresh === id ? 'bill-ink' : undefined}>
+          <td className={cell + ' pl-0 text-left !whitespace-normal'}>{lenOnName(id) ? <>{name}{lenChip(id)}</> : it.description}</td>
           {rateCell(id, it.description, it)}
-          <td className={cell + ' text-right font-mono'}>{shortDate(it.checkIn)}</td>
+          <td className={cell + ' text-right font-mono'}>
+            <button type="button" data-in={id} onClick={toggle('in', id)} aria-expanded={isOpen('in', id)} aria-label={name + ' check in'} className={VAL + (free(id, s.checkIn, s.checkOut) ? '' : ' !bg-gold-100 !text-gold-800 print:!bg-transparent')}>{shortDate(s.checkIn)}</button>
+          </td>
           <td className={cell + ' text-right font-mono'}>{shortDate(it.checkOut)}</td>
           {lenCell(id, hours + ' hrs')}
           <td className={cell + ' text-right font-mono font-bold'}>{pesoWhole(it.amount)}</td>
@@ -1139,14 +1151,26 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
           onNone={to ? () => { setTo(null); setPop(null) } : undefined} />
       </Floating>
     )
+    if (p.kind === 'time' && span) {
+      const key = list[0]?.[0] || ''
+      return (
+        <Floating key={p.kind} {...common} at={() => timeBox.current || p.at} width={236} label="Check-in time">
+          <ClockPick value={start} checkIn={span.checkIn} hours={hours} half={half}
+            fits={t => !key || fits(key, hours, t >= '12:00' ? 1 : 0, t)}
+            onPick={t => { if (setStartTime(t)) setPop(null) }} />
+        </Floating>
+      )
+    }
     if (!s) return null
     return (
       <Floating key={p.kind + p.id} {...common} at={at} right width={236} label={(p.kind === 'in' ? 'Check in for ' : 'Check out for ') + unitName(p.id, s)}>
-        <MonthPick end={p.kind === 'in' ? 'in' : 'out'} checkIn={s.checkIn} checkOut={s.checkOut} free={(a, b) => free(p.id, a, b)}
+        <MonthPick end={p.kind === 'in' ? 'in' : 'out'} checkIn={s.checkIn} checkOut={s.checkOut} singleDay={isShort}
+          free={(a, b) => isShort && !start ? (fitsOn(p.id, a, hours, 0, '') || fitsOn(p.id, a, hours, 1, '')) : free(p.id, a, b)}
           taken={free(p.id, s.checkIn, s.checkOut) ? '' : unitName(p.id, s).split(' · ')[0] + ' is taken on these dates'}
           sameDay="Guest left early? Tap Out on the booking panel. The bill stays as booked."
           onPick={(ci, co) => {
             setUnits(u => u.map(([x, y]): [string, Sel] => x === p.id ? [x, { ...y, checkIn: ci, checkOut: co }] : [x, y]))
+            if (isShort && !start && !fitsOn(p.id, ci, hours, half, '')) setHalf(half ? 0 : 1)
             // New dates are a new stay: its breakfast is every morning again.
             setBfDays(d => { if (!d[p.id]) return d; const n = { ...d }; delete n[p.id]; return n })
             setFresh(p.id); setPop(null)
@@ -1293,7 +1317,17 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
                   )}
                   <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-2 mt-1 pt-1 border-t border-ink-200">
                     <div><p className={label}>Check in</p><p className="text-[12.5px] font-bold text-ink-900 leading-tight">{fmtDay(span!.checkIn)}</p>
-                      {isShort && <StartTime value={start} onSet={setStartTime} ask={!!initialStayHours && !ed} />}</div>
+                      {isShort && (
+                        <span className={'relative inline-flex mt-0.5 rounded ' + (start ? '' : 'bill-ask')}>
+                          <button ref={timeBox} type="button" data-time onClick={e => { sawFeature('short-stay-time'); toggle('time')(e) }}
+                            aria-expanded={isOpen('time')} aria-label="Check-in time" data-track="short stay check-in time"
+                            className={VAL + ' inline-flex items-center gap-1 text-[12.5px] font-bold tabular-nums ' + (start ? 'text-ink-900' : 'text-gold-800')}>
+                            <Clock aria-hidden="true" className="w-3 h-3 shrink-0" />
+                            {start ? clockLabel(new Date(2000, 0, 1, +start.slice(0, 2), +start.slice(3, 5))) : 'Set time'}
+                          </button>
+                          <NewTag id="short-stay-time" />
+                        </span>
+                      )}</div>
                     <p className={label + ' font-bold pt-3.5'}>to</p>
                     {isShort && (() => {
                       // When it should leave: the time typed and the hours, or the check-in the desk noted.
