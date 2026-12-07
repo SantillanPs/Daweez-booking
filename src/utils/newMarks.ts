@@ -16,6 +16,8 @@ export interface NewFeature {
  * feature wears `<NewTag id=… />` and calls `markSeen(id)` when tapped.
  */
 export const NEW_FEATURES: NewFeature[] = [
+  // Website and Messenger booking requests pop up right away across the app instead of waiting in the bell (`BookingRequestsHost`, `RequestPanel`).
+  { id: 'request-auto-popup', since: '2026-12-07' },
   // A short stay's check-in time is typed on the bill, and the stay holds every half to its leave time
   // (`StartTime`, the "Short stay start time" mock, option C). Took over 'short-stay-halves' the same day.
   { id: 'short-stay-time', since: '2026-12-02' },

@@ -1,8 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Bell, Eye, EyeOff, Globe } from 'lucide-react'
-import { BookingRequest, unitsOf } from '../../utils/bookingRequests'
-import { chime } from '../../utils/chime'
-import { shortDay } from '../../utils/helpers'
+import { BookingRequest, isCashInPerson, unitsOf } from '../../utils/bookingRequests'
+import { dateToString, shortDay } from '../../utils/helpers'
 import { markSeen } from '../../utils/newMarks'
 import { NewTag } from '../NewMark'
 
@@ -53,7 +52,6 @@ export function RequestBell({ requests, taken, hidden, onHide, unitName, onOpen 
     setWas(n)
     if (n > was) setRing(r => r + 1)
   }
-  useEffect(() => { if (ring) chime() }, [ring])
 
   if (n === 0) return null
   const tap = () => { markSeen('booking-requests'); if (n > 1) setOpen(o => !o); else onOpen(requests[0]) }
@@ -88,7 +86,14 @@ export function RequestBell({ requests, taken, hidden, onHide, unitName, onOpen 
                 <RequestMark source={r.source} />
                 <b className="font-semibold text-main">{unitsOf(r).map(unitName).join(' + ')}</b>
                 <span className="text-muted">{shortDay(r.check_in)} → {shortDay(r.check_out)}</span>
-                {taken.has(r.id) && <span className="rounded-full bg-danger-50 px-1.5 text-[11px] font-bold text-danger-600">Taken</span>}
+                {taken.has(r.id) ? (
+                  <span className="rounded-full bg-danger-50 px-1.5 text-[11px] font-bold text-danger-600">Taken</span>
+                ) : isCashInPerson(r) ? (() => {
+                  const today = dateToString(new Date())
+                  if (r.pay_on === today) return <span className="rounded-full bg-gold-100 px-1.5 text-[11px] font-bold text-gold-800">Pay today</span>
+                  if (r.pay_on! < today) return <span className="rounded-full bg-danger-50 px-1.5 text-[11px] font-bold text-danger-600">Overdue</span>
+                  return <span className="text-[11px] font-semibold text-muted">Pay {shortDay(r.pay_on!)}</span>
+                })() : null}
                 <span className="ml-auto pl-3 max-w-[40%] truncate text-[12px] font-bold text-gold-800">{r.guest_name.split(' ')[0]}</span>
               </button>
             </li>

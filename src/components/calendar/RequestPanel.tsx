@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { X, BedDouble, CalendarDays, Moon, Users, Clock, Coffee, Phone, Wallet, Copy, Link2, Check, Receipt, CircleCheck } from 'lucide-react'
+import { X, BedDouble, CalendarDays, Moon, Users, Clock, Coffee, Phone, Wallet, Copy, Link2, Check, Receipt, CircleCheck, Bell } from 'lucide-react'
 import { Booking, Room, Venue } from '../../types/booking'
 import { isRoomAvailable, isVenueRangeAvailable } from '../../utils/availability'
 import { BookingRequest, bookedAlready, paymentShotUrl, referenceSeen, unitsOf } from '../../utils/bookingRequests'
 import { getPaymentAccounts } from '../../utils/paymentAccounts'
-import { parseDay, pesoWhole, shortDay } from '../../utils/helpers'
+import { dateToString, parseDay, pesoWhole, shortDay } from '../../utils/helpers'
 import { RequestMark } from './RequestBell'
 import { NewTag } from '../NewMark'
+import { markSeen } from '../../utils/newMarks'
 
 const SOURCE = { whatsapp: 'WhatsApp', messenger: 'Messenger', website: 'Website' }
 const digits = (v?: string | null) => (v || '').replace(/\D/g, '')
@@ -45,11 +46,17 @@ const ago = (iso: string) => {
  * a check that passed says nothing, only a problem gets a line. Confirm opens the new bill already filled in (on other
  * dates if the room was taken since: the request is kept "in case that guest wants to reschedule", 2026-11-15).
  */
-export function RequestPanel({ request: r, rooms, venues, bookings, onClose, onBook, onBookNow, onConfirmOnto, onConfirmOnly, onDecline }: {
+export function RequestPanel({ request: r, rooms, venues, bookings, urgent, waiting, today = dateToString(new Date()), onClose, onBook, onBookNow, onConfirmOnto, onConfirmOnly, onDecline }: {
   request: BookingRequest
   rooms: Room[]
   venues: Venue[]
   bookings: Booking[]
+  /** Auto-popped immediately on arrival for Website/Messenger requests: blocks accidental backdrop dismiss. */
+  urgent?: boolean
+  /** How many other unattended urgent requests are queued behind this one. */
+  waiting?: number
+  /** Current local ISO date (`YYYY-MM-DD`) for cash-in-person pay-day status. */
+  today?: string
   onClose: () => void
   /** Opens the new bill filled in: only when the room was taken, so it can go on other dates. */
   onBook: (r: BookingRequest) => void
@@ -90,6 +97,12 @@ export function RequestPanel({ request: r, rooms, venues, bookings, onClose, onB
   const nights = Math.round((parseDay(r.check_out).getTime() - parseDay(r.check_in).getTime()) / 86400000)
   const allRooms = units.every(isRoom)
   const tile = allRooms ? units.map(u => rooms.find(x => x.id === u)!.room_number).join(' · ') : units.map(nameOf).join(' + ')
+  const cashInPerson = !paid && !!r.pay_on && !!r.quoted_total
+  const daysUntilPay = r.pay_on ? Math.round((parseDay(r.pay_on).getTime() - parseDay(today).getTime()) / 86400000) : 0
+  const payDueToday = cashInPerson && daysUntilPay === 0
+  const payOverdue = cashInPerson && daysUntilPay < 0
+  const payUpcoming = cashInPerson && daysUntilPay > 0
+  const deposit = r.quoted_total ? Math.round(r.quoted_total / 2) : 0
   // The website writes breakfast as the note; it reads better as one of the stay's facts.
   const breakfast = r.note === 'Wants breakfast'
   const end = (day: string, label: string) => {
@@ -123,17 +136,21 @@ export function RequestPanel({ request: r, rooms, venues, bookings, onClose, onB
   const copy = () => {
     navigator.clipboard?.writeText(r.phone).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1400) }, () => {})
   }
+  const saw = () => { if (urgent) markSeen('request-auto-popup') }
+  const close = () => { saw(); onClose() }
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div aria-hidden="true" onClick={onClose} className="absolute inset-0 bg-slate-900/50 animate-in fade-in duration-200 motion-reduce:animate-none" />
-      <div role="dialog" aria-label={'Request from ' + r.guest_name} className="bw-arrive relative w-full max-w-[24rem] max-h-[88vh] overflow-y-auto overflow-x-hidden rounded-xl bg-card p-5 grid gap-4 shadow-softLg">
+    <div className="fixed inset-0 z-[65] flex items-center justify-center p-4">
+      <div aria-hidden="true" onClick={urgent ? undefined : close} className="absolute inset-0 bg-slate-900/50 animate-in fade-in duration-200 motion-reduce:animate-none" />
+      <div role="dialog" aria-modal="true" aria-label={'Request from ' + r.guest_name} className={'bw-arrive relative w-full max-w-[24rem] max-h-[88vh] overflow-y-auto overflow-x-hidden rounded-xl bg-card p-5 grid gap-4 shadow-softLg' + (urgent ? ' ring-2 ring-gold-400' : '')}>
+        {urgent && <NewTag id="request-auto-popup" at="top-2 right-12" />}
         <NewTag id="request-pay-day" />
         <div className="grid gap-0.5">
           <div className="-mt-2 -mr-2 flex items-center gap-1.5 text-[12px] font-semibold text-muted">
             <RequestMark source={r.source} />
             <span className="flex-1">{SOURCE[r.source]} · {ago(r.created_at)}</span>
-            <button type="button" onClick={onClose} aria-label="Close" title="Close" className="w-10 h-10 shrink-0 flex items-center justify-center rounded-lg text-muted hover:text-main hover:bg-softbg transition-colors cursor-pointer">
+            {waiting ? <span className="rounded-full bg-gold-100 px-2 py-0.5 text-[11px] font-bold text-gold-800 tabular-nums">+{waiting} more</span> : null}
+            <button type="button" onClick={close} aria-label="Close" title="Close" className="w-10 h-10 shrink-0 flex items-center justify-center rounded-lg text-muted hover:text-main hover:bg-softbg transition-colors cursor-pointer">
               <X className="w-5 h-5" />
             </button>
           </div>
@@ -225,12 +242,25 @@ export function RequestPanel({ request: r, rooms, venues, bookings, onClose, onB
             </button>
           ))}
           </div>
-        ) : r.pay_on && r.quoted_total ? (
-          // Paying at the hotel (the website, 2026-11-26): nothing is paid yet, and the guest named the day they come.
-          <div className="rounded-xl bg-softbg p-3.5 grid gap-0.5">
-            <span className="text-[12px] font-semibold text-muted">Pays at the front desk</span>
-            <b className="font-display text-[26px] leading-none font-bold tabular-nums text-main">{pesoWhole(r.quoted_total / 2)}</b>
-            <span className="text-[14px] font-semibold text-main">on {shortDay(r.pay_on)}</span>
+        ) : cashInPerson ? (
+          // Paying cash at the hotel (the website, 2026-11-26): Option A · Cash Bill Tile.
+          <div className={'flex items-center gap-3.5 rounded-xl px-3.5 py-3 ' + (payDueToday ? 'bg-gold-100 border-[1.5px] border-gold-500' : payOverdue ? 'bg-danger-50 border border-danger-200' : 'bg-softbg')}>
+            <div aria-hidden="true" className={'relative w-[64px] h-[78px] shrink-0 rounded-lg p-1.5 grid place-items-center overflow-hidden text-white shadow-sm ' + (payOverdue ? 'bg-danger-600' : 'bg-emerald-700')}>
+              <span className="absolute inset-1 rounded-[4px] border border-white/35 pointer-events-none" />
+              <span className="w-7 h-7 rounded-full bg-white/20 grid place-items-center font-display text-[16px] font-extrabold leading-none">₱</span>
+              <span className="-mt-1 text-[8.5px] font-extrabold uppercase tracking-[0.12em] opacity-90">Cash</span>
+              <span className="absolute right-1.5 bottom-0.5 font-display text-[10px] font-extrabold opacity-55">₱</span>
+            </div>
+            <div className="min-w-0 flex-1 grid gap-1">
+              <span className={'text-[11.5px] font-extrabold uppercase tracking-wide ' + (payOverdue ? 'text-danger-600' : 'text-emerald-700')}>Cash · Front desk</span>
+              <b className="font-display text-[28px] leading-none font-bold tabular-nums text-main">{pesoWhole(deposit)}</b>
+              <div className="mt-0.5 flex flex-wrap items-center gap-2">
+                <span className={'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-extrabold whitespace-nowrap ' + (payDueToday ? 'bg-ink-900 text-gold-400' : payOverdue ? 'bg-danger-600 text-white' : 'bg-card border border-soft text-main')}>
+                  <CalendarDays className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  {payDueToday ? 'TODAY · ' + shortDay(r.pay_on!) : payOverdue ? shortDay(r.pay_on!) + ' · Late' : shortDay(r.pay_on!)}
+                </span>
+              </div>
+            </div>
           </div>
         ) : r.quoted_total ? (
           <div className="flex gap-2.5">
@@ -252,25 +282,36 @@ export function RequestPanel({ request: r, rooms, venues, bookings, onClose, onB
         ))}
 
         {checked && (
-          <button type="button" className={'bw-shine w-full min-h-[54px] rounded-xl bg-gold-400 px-4 text-[16px] font-bold text-ink-900 hover:bg-gold-600 active:scale-[0.98] transition-[background-color,transform] duration-200 cursor-pointer ' + (stamped ? 'bw-arrive' : '')}
-            onClick={() => found ? onConfirmOnto(r, found.booking, paid && !found.moneyOn) : taken.length ? onBook(r) : onBookNow(r)}>
-            <NewTag id="request-confirm" />
-            {found ? 'Confirm on this booking' : taken.length ? 'Confirm' : 'Confirm & book'}
-          </button>
+          payUpcoming && !found ? (
+            <button type="button" className="bw-shine w-full min-h-[54px] rounded-xl bg-gold-400 px-4 text-[16px] font-bold text-ink-900 hover:bg-gold-600 active:scale-[0.98] transition-[background-color,transform] duration-200 cursor-pointer"
+              onClick={close}>
+              <NewTag id="request-confirm" />
+              <span className="inline-flex items-center justify-center gap-2"><Bell className="w-4 h-4" />Remind on {shortDay(r.pay_on!)}</span>
+            </button>
+          ) : (
+            <button type="button" className={'bw-shine w-full min-h-[54px] rounded-xl bg-gold-400 px-4 text-[16px] font-bold text-ink-900 hover:bg-gold-600 active:scale-[0.98] transition-[background-color,transform] duration-200 cursor-pointer ' + (stamped ? 'bw-arrive' : '')}
+              onClick={() => { saw(); if (found) onConfirmOnto(r, found.booking, paid && !found.moneyOn); else if (taken.length || cashInPerson) onBook(r); else onBookNow(r) }}>
+              <NewTag id="request-confirm" />
+              {found ? 'Confirm on this booking' : taken.length ? (cashInPerson ? 'Confirm & book' : 'Confirm') : cashInPerson ? 'Take cash & book' : 'Confirm & book'}
+            </button>
+          )
         )}
 
         <div className="-mt-2 grid">
           <div className={'grid transition-[grid-template-rows] duration-300 ' + (removing ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}>
             <div className="overflow-hidden">
-              <button type="button" onClick={() => onDecline(r, '')} tabIndex={removing ? 0 : -1}
+              <button type="button" onClick={() => { saw(); onDecline(r, '') }} tabIndex={removing ? 0 : -1}
                 className="mt-1 w-full min-h-11 rounded-lg bg-danger-50 text-[14px] font-bold text-danger-600 hover:bg-danger-100 active:scale-[0.98] transition-[background-color,transform] cursor-pointer">
                 Remove request
               </button>
             </div>
           </div>
           <div className="flex justify-center gap-6">
+            {payUpcoming && !found && !removing && (
+              <button type="button" onClick={() => { saw(); onBook(r) }} className="min-h-9 text-[13px] font-semibold text-muted hover:text-main cursor-pointer">Book now</button>
+            )}
             {paid && checked && !found && !r.pay_confirmed_at && !removing && (
-              <button type="button" onClick={() => onConfirmOnly(r)} className="min-h-9 text-[13px] font-semibold text-muted hover:text-main cursor-pointer">Confirm only</button>
+              <button type="button" onClick={() => { saw(); onConfirmOnly(r) }} className="min-h-9 text-[13px] font-semibold text-muted hover:text-main cursor-pointer">Confirm only</button>
             )}
             <button type="button" onClick={() => setRemoving(m => !m)} aria-expanded={removing} className="min-h-9 text-[13px] font-semibold text-muted hover:text-main cursor-pointer">
               {removing ? 'Keep it' : 'Remove'}

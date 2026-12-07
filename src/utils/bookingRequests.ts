@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from './supabaseClient'
 import { Booking, PaymentRecord } from '../types/booking'
 import { groupOf } from './bookingGroup'
@@ -47,6 +47,25 @@ export interface BookingRequest {
 
 /** Every room (or the venue) a request asks for, the first one first. */
 export const unitsOf = (r: BookingRequest) => [r.room_id, ...(r.more_rooms || [])]
+
+/** Website and Messenger bookings must be attended to right away rather than waiting in the bell. */
+export const isImmediateRequest = (r: BookingRequest) =>
+  (r.source === 'website' || r.source === 'messenger') && !r.pay_confirmed_at
+
+/** A request where the guest chose to come pay cash at the front desk on a promised day. */
+export const isCashInPerson = (r: BookingRequest) => !r.pay_amount && !!r.pay_on
+
+/**
+ * Which auto-popup stage a request is currently in, or `null` if it does not auto-pop:
+ * - Cash-in-person requests pop up twice: once when booked (`'booked'`), and again on/after
+ *   the day they will pay (`'payday'`).
+ * - Other Website/Messenger requests pop up once (`'immediate'`).
+ */
+export function requestPopupStage(r: BookingRequest, todayIso: string): 'booked' | 'payday' | 'immediate' | null {
+  if (!isImmediateRequest(r)) return null
+  if (isCashInPerson(r)) return todayIso >= r.pay_on! ? 'payday' : 'booked'
+  return 'immediate'
+}
 
 const digitsOf = (v?: string | null) => (v || '').replace(/\D/g, '')
 const firstName = (v: string) => v.trim().toLowerCase().split(/\s+/)[0] || ''
@@ -109,17 +128,42 @@ export async function reopenBookingRequest(id: string): Promise<void> {
  *  `refresh` reads again (a failed answer puts it back). */
 export function useBookingRequests() {
   const [requests, setRequests] = useState<BookingRequest[]>([])
-  const refresh = useCallback(() => { void readBookingRequests().then(setRequests) }, [])
+  const [loaded, setLoaded] = useState(false)
+  const activeRef = useRef(true)
+
+  const refresh = useCallback(() => {
+    void readBookingRequests().then(data => {
+      if (!activeRef.current) return
+      setRequests(data)
+      setLoaded(true)
+    })
+  }, [])
   const answered = useCallback((id: string) => setRequests(list => list.filter(r => r.id !== id)), [])
 
   useEffect(() => {
+    activeRef.current = true
     refresh()
     const channel = supabase
       .channel('booking-requests-' + Math.random().toString(36).slice(2))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'booking_requests' }, refresh)
       .subscribe()
-    return () => { supabase.removeChannel(channel) }
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refresh()
+    }
+    const onOnline = () => refresh()
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('online', onOnline)
+    const fallback = window.setInterval(() => {
+      if (document.visibilityState === 'visible') refresh()
+    }, 60_000)
+    return () => {
+      activeRef.current = false
+      supabase.removeChannel(channel)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('online', onOnline)
+      window.clearInterval(fallback)
+    }
   }, [refresh])
 
-  return { requests, answered, refresh }
+  return { requests, loaded, answered, refresh }
 }

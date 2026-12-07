@@ -12,6 +12,7 @@ import { ConfirmHost } from './ConfirmDialog'
 import { NewTag } from './NewMark'
 import { markSeen } from '../utils/newMarks'
 import { ConnectionBand } from './ConnectionBand'
+import { BookingRequestsProvider } from './calendar/BookingRequestsHost'
 
 /**
  * **Four tabs, and the screens inside each** (the owner's ruling, 2026-10-04 — it replaced the six-tab idea on
@@ -170,6 +171,7 @@ export function DashboardLayout() {
 
   return (
     <DashboardDataContext.Provider value={data}>
+      <BookingRequestsProvider>
       <div className={isCalendarTab ? "h-screen bg-background flex flex-col overflow-hidden pb-[calc(57px+env(safe-area-inset-bottom,0px))] lg:pb-0"
         : isTill ? "min-h-[100dvh] tall:h-[100dvh] tall:min-h-0 tall:flex tall:flex-col tall:overflow-hidden bg-background pb-[calc(57px+env(safe-area-inset-bottom,0px))] lg:pb-0"
           : "min-h-screen bg-background pb-20 lg:pb-6"}>
@@ -295,6 +297,7 @@ export function DashboardLayout() {
           </div>
         </nav>
       </div>
+      </BookingRequestsProvider>
     </DashboardDataContext.Provider>
   )
 }
