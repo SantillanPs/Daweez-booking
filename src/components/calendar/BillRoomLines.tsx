@@ -1,14 +1,11 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight } from 'lucide-react'
 import { BreakfastPlan } from '../../types/booking'
 import { BreakfastPlanLinks } from './BreakfastParts'
 import { dateToString, addDays, pesoWhole } from '../../utils/helpers'
 import { PriceBox } from '../PriceBox'
-import { markSeen } from '../../utils/newMarks'
-import { NewTag } from '../NewMark'
-import { clockLabel, readTime } from '../../utils/shortStay'
-import { showToast } from '../../utils/toast'
+import { clockLabel, shortStayOut } from '../../utils/shortStay'
 
 /**
  * **Rooms on the bill** (the mock, Sebastian, 2026-10-24): the pieces that float over the
@@ -184,31 +181,186 @@ export function LengthList({ lengths, chosen, half, timed, fits, onPick, onHalf 
   )
 }
 
+const toHHMM = (h12: number, min: number, pm: boolean) =>
+  String((h12 % 12) + (pm ? 12 : 0)).padStart(2, '0') + ':' + String(min).padStart(2, '0')
+
+const round5 = (d: Date) => {
+  const m = (Math.round((d.getHours() * 60 + d.getMinutes()) / 5) * 5) % 1440
+  return { h24: Math.floor(m / 60), min: m % 60 }
+}
+
 /**
- * **A short stay's check-in time, typed on the bill** (Sebastian, 2026-12-02, option C of the "Short stay
- * start time" mock). Typed the way it is said — 5, 5pm, 8:55 pm — and lit gold until it is in, since
- * the calendar holds only the half that was tapped until then. Saved as `HH:MM` (`readTime`).
+ * **A short stay's check-in time, picked on a clock dial** (2026-12-07). Hours first, then
+ * 5-minute steps, with a live `Out by` preview and `Now` when the stay is today.
  */
-export function StartTime({ value, onSet, ask }: { value: string; onSet: (v: string) => boolean; ask?: boolean }) {
-  const shown = value ? clockLabel(new Date(2000, 0, 1, +value.slice(0, 2), +value.slice(3, 5))) : ''
-  const [draft, setDraft] = React.useState(shown)
-  const [was, setWas] = React.useState(shown)
-  if (was !== shown) { setWas(shown); setDraft(shown) }
-  const commit = () => {
-    if (draft.trim() === shown) return
-    if (!draft.trim()) { onSet(''); return }
-    const v = readTime(draft)
-    if (!v) { showToast('Type the time like 5:00 PM.', 'error'); return }
-    if (!onSet(v)) setDraft(shown)
+export function ClockPick({ value, checkIn, hours, half, fits, onPick }: {
+  value: string
+  checkIn: string
+  hours: number
+  half: 0 | 1
+  fits: (hhmm: string) => boolean
+  onPick: (hhmm: string) => void
+}) {
+  const init = () => {
+    if (value) {
+      const h24 = +value.slice(0, 2)
+      return { hour: h24 % 12 || 12, min: +value.slice(3, 5), pm: h24 >= 12 }
+    }
+    if (checkIn === dateToString(new Date())) {
+      const { h24, min } = round5(new Date())
+      return { hour: h24 % 12 || 12, min, pm: h24 >= 12 }
+    }
+    return { hour: half === 0 ? 9 : 2, min: 0, pm: half === 1 }
   }
+  const [start] = useState(init)
+  const [hour, setHour] = useState(start.hour)
+  const [min, setMin] = useState(start.min)
+  const [pm, setPm] = useState(start.pm)
+  const [mode, setMode] = useState<'hour' | 'minute'>('hour')
+  const [dragging, setDragging] = useState(false)
+  const dialRef = useRef<HTMLDivElement>(null)
+  const warnRef = useRef<HTMLParagraphElement>(null)
+
+  const nope = (el: HTMLElement | null) => {
+    if (!el) return
+    el.classList.remove('bw-nope'); void el.offsetWidth; el.classList.add('bw-nope')
+  }
+
+  const hhmm = toHHMM(hour, min, pm)
+  const ok = fits(hhmm)
+  const out = shortStayOut({ check_in: checkIn, stay_start: hhmm, stay_hours: hours })
+  const isToday = checkIn === dateToString(new Date())
+
+  const stepFromPoint = (clientX: number, clientY: number) => {
+    const r = dialRef.current?.getBoundingClientRect()
+    if (!r) return null
+    const dx = clientX - (r.left + r.width / 2)
+    const dy = clientY - (r.top + r.height / 2)
+    const deg = (Math.atan2(dx, -dy) * 180 / Math.PI + 360) % 360
+    const step = Math.round(deg / 30) % 12
+    return mode === 'hour' ? (step === 0 ? 12 : step) : step * 5
+  }
+
+  const applyStep = (v: number) => {
+    if (mode === 'hour') setHour(v)
+    else setMin(v)
+  }
+
+  const commitMinute = (m: number) => {
+    const t = toHHMM(hour, m, pm)
+    if (fits(t)) onPick(t)
+    else nope(warnRef.current)
+  }
+
+  const CX = 92, R = 70
+  const deg = mode === 'hour' ? (hour % 12) * 30 : min * 6
+  const markers = mode === 'hour'
+    ? [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    : [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55]
+
+  const UNIT = 'px-1 pb-0.5 font-display text-[22px] font-extrabold tabular-nums leading-none cursor-pointer transition-colors '
+
   return (
-    <span className={'relative inline-flex mt-0.5 rounded ' + (value ? '' : 'bill-ask')} onPointerDown={() => markSeen('short-stay-time')}>
-      <input type="text" value={draft} onChange={e => setDraft(e.target.value)} onBlur={commit}
-        onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }}
-        autoFocus={ask && !value} placeholder="e.g. 5:00 PM" aria-label="Check-in time" data-track="short stay check-in time"
-        className="w-[96px] bg-transparent px-0.5 py-px text-[16px] sm:text-[12.5px] font-bold text-ink-900 tabular-nums border-0 border-b-[1.5px] border-dashed border-gold-400 focus:border-solid focus:bg-gold-100 outline-none placeholder:font-medium placeholder:text-paper-400" />
-      <NewTag id="short-stay-time" />
-    </span>
+    <div className="p-1 select-none">
+      <div className="flex items-center justify-between gap-2 pb-1">
+        <div className="flex items-baseline gap-0.5">
+          <button type="button" onClick={() => setMode('hour')} aria-label="Pick hour"
+            className={UNIT + (mode === 'hour' ? 'text-ink-900 border-b-2 border-gold-400' : 'text-muted hover:text-ink-900')}>
+            {hour}
+          </button>
+          <span className="font-display text-[20px] font-extrabold text-muted leading-none">:</span>
+          <button type="button" onClick={() => setMode('minute')} aria-label="Pick minute"
+            className={UNIT + (mode === 'minute' ? 'text-ink-900 border-b-2 border-gold-400' : 'text-muted hover:text-ink-900')}>
+            {String(min).padStart(2, '0')}
+          </button>
+        </div>
+        <div role="radiogroup" aria-label="AM or PM" className="relative grid grid-cols-2 p-0.5 rounded-[2px] shadow-[inset_0_0_0_1px_#E5E5E5]">
+          <span aria-hidden="true" className={'absolute top-0.5 bottom-0.5 left-0.5 w-[calc(50%-2px)] rounded-[1px] bg-ink-900 transition-transform duration-[350ms] ease-[cubic-bezier(.34,1.56,.64,1)] ' + (pm ? 'translate-x-full' : 'translate-x-0')} />
+          {[false, true].map(isPm => (
+            <button key={String(isPm)} type="button" role="radio" aria-checked={pm === isPm} onClick={() => setPm(isPm)}
+              className={'relative w-[30px] h-6 text-[10.5px] font-bold transition-colors duration-200 cursor-pointer ' + (pm === isPm ? 'text-white' : 'text-muted hover:text-ink-900')}>
+              {isPm ? 'PM' : 'AM'}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div ref={dialRef}
+        onPointerDown={e => {
+          if (e.button !== 0) return
+          e.currentTarget.setPointerCapture(e.pointerId)
+          setDragging(true)
+          const v = stepFromPoint(e.clientX, e.clientY)
+          if (v != null) applyStep(v)
+        }}
+        onPointerMove={e => {
+          if (!dragging) return
+          const v = stepFromPoint(e.clientX, e.clientY)
+          if (v != null) applyStep(v)
+        }}
+        onPointerUp={e => {
+          if (!dragging) return
+          setDragging(false)
+          const v = stepFromPoint(e.clientX, e.clientY)
+          if (v == null) return
+          if (mode === 'hour') { setHour(v); setMode('minute') }
+          else { setMin(v); commitMinute(v) }
+        }}
+        onPointerCancel={() => setDragging(false)}
+        className="relative w-[184px] h-[184px] mx-auto my-2 rounded-full bg-card border border-ink-200 select-none touch-none cursor-pointer">
+        <svg viewBox="0 0 184 184" className="pointer-events-none absolute inset-0 w-full h-full">
+          <g style={{ '--deg': deg + 'deg' } as React.CSSProperties}
+            className={'origin-[92px_92px] rotate-[var(--deg)] ' + (dragging ? '' : 'transition-transform duration-200 ease-[cubic-bezier(.22,1,.36,1)]')}>
+            <line x1="92" y1="92" x2="92" y2={92 - 70} stroke="#1C1C1C" strokeWidth="2" strokeLinecap="round" />
+            <circle cx="92" cy={92 - 70} r="15" fill={ok ? '#1C1C1C' : '#DC2626'} />
+          </g>
+          <circle cx="92" cy="92" r="3.5" fill="#1C1C1C" />
+        </svg>
+        {markers.map((n, i) => {
+          const rad = (i * 30 * Math.PI) / 180
+          const x = CX + R * Math.sin(rad)
+          const y = CX - R * Math.cos(rad)
+          const selected = mode === 'hour' ? n === hour : n === min
+          const taken = mode === 'hour' ? !fits(toHHMM(n, 0, pm)) && !fits(toHHMM(n, 30, pm)) : !fits(toHHMM(hour, n, pm))
+          return (
+            <button key={n} type="button"
+              onClick={e => {
+                if (e.detail !== 0) return
+                if (mode === 'hour') { setHour(n); setMode('minute') }
+                else { setMin(n); commitMinute(n) }
+              }}
+              style={{ '--x': x + 'px', '--y': y + 'px' } as React.CSSProperties}
+              className={'absolute left-[var(--x)] top-[var(--y)] -translate-x-1/2 -translate-y-1/2 w-[30px] h-[30px] rounded-full grid place-items-center text-[11.5px] tabular-nums ' +
+                (selected ? 'text-white font-extrabold' : taken ? 'text-muted opacity-40 line-through' : 'font-semibold text-ink-900')}>
+              {mode === 'hour' ? n : String(n).padStart(2, '0')}
+            </button>
+          )
+        })}
+      </div>
+
+      <p ref={warnRef} className={!ok ? 'text-[10.5px] font-bold text-danger-600 text-center' : 'text-[10.5px] font-semibold text-muted text-center tabular-nums'}>
+        {!ok ? 'Runs into next booking' : out ? <>Out by <span className="text-ink-900 font-bold">{dateToString(out) !== checkIn ? out.toLocaleDateString('en-US', { weekday: 'short' }) + ' · ' : ''}{clockLabel(out)}</span></> : '—'}
+      </p>
+
+      <div className="flex items-center gap-1.5 mt-2">
+        {isToday && (
+          <button type="button" onClick={() => {
+            const { h24, min: m } = round5(new Date())
+            const h = h24 % 12 || 12, isPm = h24 >= 12
+            setHour(h); setMin(m); setPm(isPm)
+            const t = toHHMM(h, m, isPm)
+            if (fits(t)) onPick(t)
+            else nope(warnRef.current)
+          }} className="px-2.5 h-7 rounded-[3px] border border-ink-200 text-[11px] font-bold text-ink-700 hover:bg-gold-100 active:scale-95 transition cursor-pointer">
+            Now
+          </button>
+        )}
+        <button type="button" disabled={!ok} onClick={() => onPick(hhmm)}
+          className="flex-1 h-7 inline-flex items-center justify-center gap-1 rounded-[3px] bg-ink-900 text-white text-[11px] font-bold hover:bg-ink-700 disabled:opacity-40 disabled:cursor-not-allowed active:scale-95 transition cursor-pointer">
+          <Check className="w-3 h-3" strokeWidth={3} /> Set
+        </button>
+      </div>
+    </div>
   )
 }
 
@@ -262,8 +414,10 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
  * Sunday or ends on a Saturday. A guest due out Sun Nov 1 left on Sat Oct 31 (the staff, 2026-10-31):
  * the month opened on November, where the 1st is the first square, and they could not change it.
  */
-export function MonthPick({ end, checkIn, checkOut, free, taken, sameDay, onPick }: {
+export function MonthPick({ end, checkIn, checkOut, singleDay, free, taken, sameDay, onPick }: {
   end: 'in' | 'out'; checkIn: string; checkOut: string
+  /** A short stay lives on one day: highlight only its day, not the day after. */
+  singleDay?: boolean
   free: (from: string, to: string) => boolean
   /** Said over the month when someone else has these dates: they show gold until they move. */
   taken?: string
@@ -277,7 +431,7 @@ export function MonthPick({ end, checkIn, checkOut, free, taken, sameDay, onPick
   const before = new Date(y, m - 1, 1).getDay() || 7, len = new Date(y, m, 0).getDate()
   const after = 7 - (before + len) % 7
   const today = dateToString(new Date())
-  const nights = Math.max(1, Math.round((new Date(checkOut).getTime() - new Date(checkIn).getTime()) / 86400000))
+  const nights = singleDay ? 1 : Math.max(1, Math.round((new Date(checkOut).getTime() - new Date(checkIn).getTime()) / 86400000))
   const step = (k: number) => { const t = new Date(y, m - 1 + k, 1); setMonth(dateToString(t).slice(0, 7)) }
   const nope = (el: HTMLElement) => { el.classList.remove('bw-nope'); void el.offsetWidth; el.classList.add('bw-nope') }
   const tap = (d: string, el: HTMLElement) => {
@@ -307,8 +461,10 @@ export function MonthPick({ end, checkIn, checkOut, free, taken, sameDay, onPick
           const sold = !free(d, addDays(d, 1)) && !(d >= checkIn && d < checkOut)
           const stay = d >= checkIn && d < checkOut
           const edge = taken ? 'bg-gold-500 text-white' : 'bg-ink-900 text-white'
-          const tone = d === checkIn ? edge + ' rounded-l-lg' : d === checkOut ? edge + ' rounded-r-lg' : stay ? 'bg-gold-100' : 'hover:bg-gold-100 hover:rounded-lg'
-          const other = !d.startsWith(month) && d !== checkIn && d !== checkOut
+          const tone = singleDay
+            ? (d === checkIn ? edge + ' rounded-lg' : 'hover:bg-gold-100 hover:rounded-lg')
+            : (d === checkIn ? edge + ' rounded-l-lg' : d === checkOut ? edge + ' rounded-r-lg' : stay ? 'bg-gold-100' : 'hover:bg-gold-100 hover:rounded-lg')
+          const other = !d.startsWith(month) && d !== checkIn && (singleDay || d !== checkOut)
           const day = Number(d.slice(8))
           return (
             <button key={d} type="button" onClick={e => tap(d, e.currentTarget)} aria-label={MONTHS[Number(d.slice(5, 7)) - 1] + ' ' + day + (sold ? ', taken' : '')}
