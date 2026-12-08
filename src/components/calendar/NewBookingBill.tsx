@@ -88,7 +88,7 @@ export interface Discount { pct: boolean; v: number; note?: string }
  * the booking form's own `submitBookingForm`, so the rooms, prices, receipt and rollback are the
  * form's; nothing is saved until Book.
  */
-export function NewBookingBill({ rooms, venues, bookings, allBookings, createManualBooking, updateBooking, cancelBooking, deleteBooking, initialSelections, initialStayHours, initialStayHalf, initialGuest, autoBook, editing, desk, mark: tapped, onSaved, onBooked, onBooking, onClose }: {
+export function NewBookingBill({ rooms, venues, bookings, allBookings, createManualBooking, updateBooking, cancelBooking, deleteBooking, initialSelections, initialStayHours, initialStayHalf, initialStayStart, initialExtras, initialGuest, autoBook, editing, desk, mark: tapped, onSaved, onBooked, onBooking, onClose }: {
   rooms: Room[]; venues: Venue[]; bookings: Booking[]; allBookings: Booking[]
   createManualBooking: (params: ManualBookingInput) => Promise<Booking>
   updateBooking: (b: Booking) => Promise<void>
@@ -98,6 +98,10 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
   initialStayHours?: number
   /** The half of the day picked for a short stay: 0 the morning, 1 the afternoon. */
   initialStayHalf?: 0 | 1
+  /** Planned check-in time (HH:MM) when booking a short stay from a website request. */
+  initialStayStart?: string
+  /** Optional room extras prefilled from a website short-stay request. */
+  initialExtras?: Partial<Extras>
   /** A guest's request being booked: their name and number are already written in. */
   initialGuest?: { name: string; phone: string; companions?: string[] }
   /** A request confirmed and booked at once (Sebastian, 2026-11-27): the bill saves itself unseen; it shows only if the save fails. */
@@ -149,7 +153,7 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
   // A short stay's check-in time, typed on the bill (Sebastian, 2026-12-02, option C of the "Short stay
   // start time" mock: "choose type, then the staff enters what time the guest will check in in the
   // billing"). Until it is typed the calendar holds the half that was tapped.
-  const [start, setStart] = useState(ed?.stay_start || '')
+  const [start, setStart] = useState(ed?.stay_start || initialStayStart || '')
   const [breakfast, setBreakfast] = useState<string[]>(() => (editing || []).filter(b => b.room_id && b.breakfast_included).map(keyOf))
   // The mornings a room's breakfast is for, when the desk changed its dates on the bill
   // (Sebastian, 2026-10-29). A room not here has breakfast every morning of its stay.
@@ -159,7 +163,9 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
   const [bfPlans, setBfPlans] = useState<Record<string, BreakfastPlan>>(() => Object.fromEntries((editing || []).filter(b => b.room_id && b.event_addons?.breakfast_plan).map(b => [keyOf(b), b.event_addons!.breakfast_plan!])))
   const [extras, setExtras] = useState<Extras>(() => {
     const r = editing?.find(b => b.room_id && b.equipment_rentals)?.equipment_rentals
-    return r ? { extraFoamCount: r.extraFoamCount || 0, extraPillowCount: r.extraPillowCount || 0, extraBlanketCount: r.extraBlanketCount || 0, extraTowelCount: r.extraTowelCount || 0 } : NO_EXTRAS
+    if (r) return { extraFoamCount: r.extraFoamCount || 0, extraPillowCount: r.extraPillowCount || 0, extraBlanketCount: r.extraBlanketCount || 0, extraTowelCount: r.extraTowelCount || 0 }
+    if (initialExtras) return { extraFoamCount: initialExtras.extraFoamCount || 0, extraPillowCount: initialExtras.extraPillowCount || 0, extraBlanketCount: initialExtras.extraBlanketCount || 0, extraTowelCount: initialExtras.extraTowelCount || 0 }
+    return NO_EXTRAS
   })
   // Every charge of the booking, wherever it was written — saved back onto the first unit.
   const [charges, setCharges] = useState<BillCharge[]>(() => (editing || []).flatMap(b => b.event_addons?.charges || []))

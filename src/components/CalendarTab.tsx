@@ -544,9 +544,14 @@ export function CalendarTab() {
     setHideAsks(hide)
     try { localStorage.setItem('daweez_hide_requests', hide ? '1' : '0') } catch { /* private window: this visit only */ }
   }
-  const askTaken = useMemo(() => new Set(askRequests.filter(r => unitsOf(r).some(u => rooms.some(x => x.id === u)
-    ? !isRoomAvailable(u, r.check_in, r.check_out, bookings)
-    : !isVenueRangeAvailable(u, r.check_in, r.check_out, bookings))).map(r => r.id)), [askRequests, rooms, bookings])
+  const askTaken = useMemo(() => new Set(askRequests.filter(r => {
+    const sh = Number(r.stay_hours || 0)
+    const st = r.stay_start ? r.stay_start.slice(0, 5) : undefined
+    const facts = sh ? { stay_hours: sh, stay_half: (st && st >= '12:00' ? 1 : 0) as 0 | 1, stay_start: st } : undefined
+    return unitsOf(r).some(u => rooms.some(x => x.id === u)
+      ? !isRoomAvailable(u, r.check_in, r.check_out, bookings, undefined, facts)
+      : !isVenueRangeAvailable(u, r.check_in, r.check_out, bookings))
+  }).map(r => r.id)), [askRequests, rooms, bookings])
   const unitName = (id: string) => {
     const room = rooms.find(r => r.id === id)
     return room ? 'Room ' + room.room_number : venues.find(v => v.id === id)?.name || 'Room'

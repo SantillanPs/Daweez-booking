@@ -601,7 +601,21 @@ export const TimelineGrid = React.memo(
       // nothing: a booking made over it since simply draws in its place.
       const start = daysList[0]?.time ?? 0
       const halfAt = (iso: string) => Math.round((parseDay(iso).getTime() - start) / 86400000) * 2 + 1
-      const asked = (requests || []).filter(r => unitsOf(r).includes(id)).map(r => ({ r, from: halfAt(r.check_in), to: halfAt(r.check_out) }))
+      const originHalf = daysList[0] ? Math.round((daysList[0].time - Date.UTC(2000, 0, 1)) / 86400000) * 2 : 0
+      const asked = (requests || []).filter(r => unitsOf(r).includes(id)).map(r => {
+        if (r.stay_hours) {
+          const st = r.stay_start ? r.stay_start.slice(0, 5) : undefined
+          const [s, e] = bookingHalves({
+            check_in: r.check_in,
+            check_out: r.check_out,
+            stay_hours: Number(r.stay_hours),
+            stay_half: st && st >= '12:00' ? 1 : 0,
+            stay_start: st,
+          })
+          return { r, from: s - originHalf, to: e - originHalf }
+        }
+        return { r, from: halfAt(r.check_in), to: halfAt(r.check_out) }
+      })
       const requestAt = (k: number) => asked.find(a => k >= a.from && k < a.to)?.r
       let k = 0
       while (k < width) {

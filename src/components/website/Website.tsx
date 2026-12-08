@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Booking, Room, Venue } from '../../types/booking'
+import { Booking, EquipmentRental, Room, Venue } from '../../types/booking'
 import { getRooms, getTakenStays, getVenues } from '../../utils/db'
 import { exclusiveCovers, isExclusive, isRoomAvailable, isVenueRangeAvailable } from '../../utils/availability'
 import { calculatePricing } from '../../utils/pricing'
@@ -8,6 +8,17 @@ import { getEffectiveNightlyPrice } from '../../utils/promoMode'
 import { addDays, dateToString, normalizeVenueId, parseDay, pesoWhole } from '../../utils/helpers'
 import { getPaymentAccounts } from '../../utils/paymentAccounts'
 import { supabase } from '../../utils/supabaseClient'
+import {
+  ShortDuration,
+  extrasSummary,
+  fmtMin,
+  fmtShortDay,
+  hhmmToMin,
+  manilaNow,
+  roomShortStatus,
+  shortStayHoursOf,
+} from '../../utils/shortStayAvailability'
+import { ShortStayCalendarPopup, ShortStaySheet, ShortStayTab } from './ShortStayFlow'
 import logo from '../../assets/logo.png'
 import './website.css'
 
@@ -145,7 +156,21 @@ export function Website() {
   return r ? <RequestStatus id={r} /> : <Site />
 }
 
-type Status = { status: 'open' | 'booked' | 'declined'; pay_confirmed?: boolean; place: string; check_in: string; check_out: string; pay_amount: number | null; pay_method: string; pay_reference: string; pay_on: string | null; quoted_total: number | null } | null
+type Status = {
+  status: 'open' | 'booked' | 'declined'
+  pay_confirmed?: boolean
+  place: string
+  check_in: string
+  check_out: string
+  stay_hours?: number | null
+  stay_start?: string | null
+  extras?: Partial<EquipmentRental> | null
+  pay_amount: number | null
+  pay_method: string
+  pay_reference: string
+  pay_on: string | null
+  quoted_total: number | null
+} | null
 
 /* The page a guest lands on after paying (Sebastian, 2026-11-19, the Quiet mock): one line, the money, and
    "If we can't reserve it, we'll call you." It says nothing about the desk checking, only what comes next.
@@ -164,6 +189,11 @@ function RequestStatus({ id }: { id: string }) {
   const s = data?.status
   const day = (d: string) => parseDay(d).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })
   const way = data?.pay_method === 'GCash' ? 'GCash' : 'bank transfer'
+  const shortHours = Number(data?.stay_hours || 0)
+  const shortStartMin = data?.stay_start ? hhmmToMin(data.stay_start) : null
+  const shortEndMin = shortHours && shortStartMin !== null ? shortStartMin + shortHours * 60 : null
+  const shortCrossesMidnight = shortEndMin !== null && shortEndMin >= 1440
+  const shortExtras = extrasSummary(data?.extras)
   // Paying at the hotel (2026-11-26): the page says the day and the half, and that the room is not held till then.
   const toPay = !data?.pay_amount && data?.pay_on ? Math.round((data.quoted_total || 0) / 2) : 0
   return (
@@ -180,20 +210,24 @@ function RequestStatus({ id }: { id: string }) {
         </div>
         <h1>{s === 'open' && toPay ? 'Request sent' : s === 'open' ? (data.pay_confirmed ? 'Payment confirmed' : 'Payment received') : s === 'booked' ? "You're booked" : "We couldn't reserve it"}</h1>
         <p className="sub">{s === 'open' && toPay ? `Come to the front desk on ${longDay(data.pay_on!)} to pay the half. Until it's paid, someone else can take ${data.place.startsWith('Rooms') ? 'the rooms' : data.place.startsWith('Room') ? 'the room' : 'the day'}.`
-          : s === 'open' ? `We'll text you as soon as ${data.place} is reserved for ${day(data.check_in)}.`
+          : s === 'open' ? `We'll text you as soon as ${data.place} is reserved for ${day(data.check_in)}${shortHours ? ` (${shortHours} hours)` : ''}.`
           : s === 'booked' ? data.place
           : data.pay_amount ? `We'll call you about your ${pesoWhole(data.pay_amount)}. You can call us too.` : 'Call us and we can find you other dates.'}</p>
         {/* When to come leads once booked (Sebastian, 2026-11-19: "highlight more of when they should go to the hotel
             and at what time", mock A). The hours are the rooms'; a venue shows its days only. */}
         {s === 'booked' && <div className="arrive">
           <div className="day">{longDay(data.check_in)}</div>
-          {data.place.startsWith('Room') ? <>
+          {shortHours ? <>
+            <div className="time">{shortStartMin !== null ? `Check in at ${fmtMin(shortStartMin)}` : `${shortHours} hours`}</div>
+            {shortEndMin !== null && <div className="out">Check out {shortCrossesMidnight ? `${longDay(addDays(data.check_in, 1))} ` : ''}by {fmtMin(shortEndMin)}</div>}
+          </> : data.place.startsWith('Room') ? <>
             <div className="time">Check in from 2 PM</div>
             <div className="out">Check out {longDay(data.check_out)} by 12 noon</div>
           </> : <div className="out">to {longDay(data.check_out)}</div>}
         </div>}
         {data.pay_amount ? <dl className="amt num">
           <dt>Paid</dt><dd>{pesoWhole(data.pay_amount)} by {way}</dd>
+          {shortExtras && <><dt>Extras</dt><dd>{shortExtras}</dd></>}
           <dt>Ref no.</dt><dd>{data.pay_reference}</dd>
         </dl> : toPay > 0 && s === 'open' && <dl className="amt num">
           <dt>To pay</dt><dd>{pesoWhole(toPay)} at the front desk</dd>
@@ -241,13 +275,16 @@ function Site() {
     return () => { html.style.scrollBehavior = '' }
   }, [])
 
-  const today = dateToString(new Date())
+  const today = manilaNow().today
   const [checkIn, setCheckIn] = useState(today)
   const [checkOut, setCheckOut] = useState(addDays(today, 1))
   const [filter, setFilter] = useState(0)
   const [kind, setKind] = useState(0)
-  const [hrsOn, setHrsOn] = useState(0)
   const [exOn, setExOn] = useState(0)
+  const [shortDate, setShortDate] = useState(today)
+  const [shortHours, setShortHours] = useState<ShortDuration>(6)
+  const [shortDatePopup, setShortDatePopup] = useState(false)
+  const [shortAsk, setShortAsk] = useState<{ room: Room; hours: ShortDuration } | null>(null)
   const [ask, setAsk] = useState<Ask | null>(null)
   const [look, setLook] = useState<{ src: string; from: DOMRect } | null>(null)
   const [gal, setGal] = useState<Gal | null>(null)
@@ -305,7 +342,7 @@ function Site() {
     const sell = roomList.filter(r => r[k])
     return { h, k, price: Math.min(...sell.map(r => r[k]!)), sell, photo: photoOf(sell) }
   }).filter(s => s.sell.length), [roomList])
-  const shortOn = short[Math.min(hrsOn, short.length - 1)]
+  const shortRooms = useMemo(() => roomList.filter(r => shortStayHoursOf(r).length > 0), [roomList])
 
   const venue = (id: string) => venues.data?.find(v => v.id === id)
   const vh = venue('venue-vacation'), gazebo = venue('venue-gazebo'), garden = venue('venue-garden'), whole = venue('venue-exclusive')
@@ -351,6 +388,10 @@ function Site() {
 
   const changeIn = (v: string) => { setCheckIn(v); if (checkOut <= v) setCheckOut(addDays(v, 1)) }
   const taken = bookings.data || []
+  const shortOpenCount = useMemo(
+    () => shortRooms.filter(r => roomShortStatus(r, shortDate, shortHours, taken, manilaNow()).times.length > 0).length,
+    [shortRooms, shortDate, shortHours, taken],
+  )
   const roomFree = (r: Room) => !bookings.data || !nights || isRoomAvailable(r.id, checkIn, checkOut, taken)
   const venueFree = (v: Venue) => !bookings.data || !nights || isVenueRangeAvailable(v.id, checkIn, checkOut, taken)
   const freeRooms = roomList.filter(roomFree)
@@ -400,10 +441,27 @@ function Site() {
           <button type="button" className="bk-back" onClick={() => openBook(null)}>{LEFT}Back to the hotel</button>
         </div>
         <div className="wrap bk-dates">
-          <label className="bk-dp" onClick={openCalendar}><small>IN</small><input type="date" min={today} value={checkIn} onChange={e => e.target.value && changeIn(e.target.value)} /></label>
-          <span aria-hidden="true">→</span>
-          <label className="bk-dp" onClick={openCalendar}><small>OUT</small><input type="date" min={addDays(checkIn, 1)} value={checkOut} onChange={e => e.target.value && setCheckOut(e.target.value)} /></label>
-          <span className="bk-n num" key={nights}>{nights > 0 ? <><b>{nights}</b> {nightWord.split(' ')[1]}</> : 'Check-out comes after check-in.'}</span>
+          {book === 'short' ? (
+            <>
+              <button type="button" className="bk-dp-btn" onClick={() => setShortDatePopup(true)} aria-label="Choose day">
+                <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
+                <span className="num">{fmtShortDay(shortDate, today)}</span>
+                <svg className="ic chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+              </button>
+              <span className="bk-n num">
+                {bookings.data && shortRooms.length > 0 ? (
+                  <><b>{shortOpenCount}</b> of {shortRooms.length} rooms open</>
+                ) : null}
+              </span>
+            </>
+          ) : (
+            <>
+              <label className="bk-dp" onClick={openCalendar}><small>IN</small><input type="date" min={today} value={checkIn} onChange={e => e.target.value && changeIn(e.target.value)} /></label>
+              <span aria-hidden="true">→</span>
+              <label className="bk-dp" onClick={openCalendar}><small>OUT</small><input type="date" min={addDays(checkIn, 1)} value={checkOut} onChange={e => e.target.value && setCheckOut(e.target.value)} /></label>
+              <span className="bk-n num" key={nights}>{nights > 0 ? <><b>{nights}</b> {nightWord.split(' ')[1]}</> : 'Check-out comes after check-in.'}</span>
+            </>
+          )}
         </div>
         <div className="wrap bk-tabs" role="tablist">
           {TABS.filter(t => t.k === 'short' ? short.length : t.k === 'exclusive' ? whole : true).map(t => (
@@ -413,7 +471,7 @@ function Site() {
         </div>
       </div>
 
-      <div className="wrap bk-body">
+      <div className={'wrap bk-body' + (book === 'short' ? ' short-mode' : '')}>
         <div className={'bk-list k-' + book} key={book}>
           {(rooms.isLoading || venues.isLoading) && <div className="bk-grid">{[0, 1, 2].map(i => <div key={i} className="skel" />)}</div>}
           {rooms.isError && <p className="empty">The rooms can't be shown right now. Call us on {PHONE} and we'll tell you what's free.</p>}
@@ -467,22 +525,17 @@ function Site() {
             })}
           </div>}
 
-          {book === 'short' && shortOn && <>
-            <div className="bk-walk">{CLOCK}<div><b>Walk in, no need to reserve</b><span>Come to the front desk, or message us first to check a room is free.</span></div></div>
-            <div className="chips bk-chips">{short.map((s, i) => <button key={s.h} aria-pressed={s === shortOn} onClick={() => setHrsOn(i)}>{s.h} hours</button>)}</div>
-            <div className="bk-grid" key={shortOn.h}>
-              {shortOn.sell.map((r, i) => (
-                <div key={r.id} className="bk-card" style={{ animationDelay: i * 40 + 'ms' }}>
-                  <div className="bk-ph">{roomPhoto(r) ? <img src={roomPhoto(r)} alt={`Room ${r.room_number}`} loading="lazy" /> : <div className="no"><span>{r.room_number}</span></div>}
-                    <span className="bk-no">Room {r.room_number}</span></div>
-                  <h3>{r.name}</h3>
-                  <div className="bk-meta"><span>{USERS}For {r.capacity}</span></div>
-                  <div className="bk-foot"><div className="bk-pr num"><b>{pesoWhole(r[shortOn.k]!)}</b> <span>for {shortOn.h} hours</span></div>
-                    <a className="bk-add" href={MESSENGER} target="_blank" rel="noopener">{CHAT}Ask</a></div>
-                </div>
-              ))}
-            </div>
-          </>}
+          {book === 'short' && rooms.data && (
+            <ShortStayTab
+              rooms={roomList}
+              taken={taken}
+              date={shortDate}
+              hours={shortHours}
+              onPickHours={setShortHours}
+              onReserve={(room, effectiveHrs) => setShortAsk({ room, hours: effectiveHrs })}
+              photoOfRoom={roomPhoto}
+            />
+          )}
 
           {book === 'exclusive' && whole && exKind && (() => {
             const free = venueFree(whole), on = free && pick.venue === whole.id
@@ -505,7 +558,7 @@ function Site() {
           })()}
         </div>
 
-        <aside className="bk-stay" aria-label="Your stay">
+        {book !== 'short' && <aside className="bk-stay" aria-label="Your stay">
           <h3>Your stay</h3>
           <div className="bk-when num">{nights > 0 ? `${longDay(checkIn)} to ${longDay(checkOut)} · ${nightWord}` : 'Pick your dates'}</div>
           {lines.length ? <>
@@ -517,13 +570,13 @@ function Site() {
             <button type="button" className="bk-go" onClick={goOn}>Continue</button>
           </> : <div className="bk-nothing">Nothing picked yet.<br />Tap Add on a room or venue.</div>}
           <div className="bk-steps"><span className="now">Pick</span><span>Your details</span><span>Pay</span><span>Done</span></div>
-        </aside>
+        </aside>}
       </div>
 
-      <div className={'bk-dock' + (lines.length ? ' on' : '')} aria-hidden={!lines.length}>
+      {book !== 'short' && <div className={'bk-dock' + (lines.length ? ' on' : '')} aria-hidden={!lines.length}>
         <div className="num">{lines.length} picked · {nightWord}<b><Count value={total} /></b></div>
         <button type="button" tabIndex={lines.length ? 0 : -1} onClick={goOn}>Continue</button>
-      </div>
+      </div>}
     </div>
   )
 
@@ -704,6 +757,24 @@ function Site() {
       {ask && <RequestSheet ask={ask} checkIn={checkIn} checkOut={checkOut}
         rooms={roomList} venues={venues.data || []}
         free={freeRooms} onClose={() => setAsk(null)} />}
+      {shortDatePopup && (
+        <ShortStayCalendarPopup
+          selectedDate={shortDate}
+          minDate={today}
+          onPick={iso => { setShortDate(iso); setShortDatePopup(false) }}
+          onClose={() => setShortDatePopup(false)}
+        />
+      )}
+      {shortAsk && (
+        <ShortStaySheet
+          room={shortAsk.room}
+          initialHours={shortAsk.hours}
+          initialDate={shortDate}
+          taken={taken}
+          photoOfRoom={roomPhoto}
+          onClose={() => setShortAsk(null)}
+        />
+      )}
       {look && <Lightbox {...look} onClose={() => setLook(null)} />}
       {gal && <Gallery {...gal} onClose={() => setGal(null)} />}
     </div>

@@ -43,6 +43,10 @@ export interface BookingRequest {
   pay_on?: string | null
   /** "Confirm only" (2026-11-27): the desk found the money; the guest is told, nothing is booked yet. */
   pay_confirmed_at?: string | null
+  /** Short stay online booking (2026-12-07): hours (3 | 6 | 12), planned check-in time (HH:MM), and optional room extras. */
+  stay_hours?: number | null
+  stay_start?: string | null
+  extras?: { extraFoamCount?: number; extraPillowCount?: number; extraBlanketCount?: number; extraTowelCount?: number } | null
 }
 
 /** Every room (or the venue) a request asks for, the first one first. */

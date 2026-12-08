@@ -124,12 +124,18 @@ export async function getVenues(): Promise<Venue[]> {
 /** Which days are taken, for the public website: no names, no money (`taken_stays`, 2026-11-15).
  *  Shaped as bookings so the same availability rules (`utils/availability.ts`) read them. */
 export async function getTakenStays(): Promise<Booking[]> {
-  const { data, error } = await supabase.rpc('taken_stays')
+  let { data, error } = await supabase.rpc('taken_stays_v2')
+  if (error) {
+    const fallback = await supabase.rpc('taken_stays')
+    data = fallback.data
+    error = fallback.error
+  }
   if (error) throw error
   return (data || []).map((b: Record<string, unknown>) => ({
     ...b,
     room_id: b.room_id || undefined,
     venue_id: b.venue_id || undefined,
+    stay_start: b.stay_start ? String(b.stay_start).slice(0, 5) : undefined,
     event_addons: b.venue_type ? { venue_type: b.venue_type } : undefined,
   }) as unknown as Booking)
 }

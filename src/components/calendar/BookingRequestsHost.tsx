@@ -338,6 +338,10 @@ export function BookingRequestsProvider({ children }: { children: React.ReactNod
               u,
               { checkIn: bookingAsk.check_in, checkOut: bookingAsk.check_out, type: rooms.some(x => x.id === u) ? 'room' : 'venue' },
             ]))}
+            initialStayHours={bookingAsk.stay_hours ? Number(bookingAsk.stay_hours) : undefined}
+            initialStayHalf={bookingAsk.stay_start && bookingAsk.stay_start >= '12:00' ? 1 : 0}
+            initialStayStart={bookingAsk.stay_start ? bookingAsk.stay_start.slice(0, 5) : undefined}
+            initialExtras={bookingAsk.extras || undefined}
             initialGuest={{ name: bookingAsk.guest_name, phone: bookingAsk.phone, companions: bookingAsk.companions }}
             autoBook={bookNow}
             onBooked={rows => {

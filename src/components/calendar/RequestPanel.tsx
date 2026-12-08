@@ -9,6 +9,7 @@ import { dateToString, parseDay, pesoWhole, shortDay } from '../../utils/helpers
 import { RequestMark } from './RequestBell'
 import { NewTag } from '../NewMark'
 import { markSeen } from '../../utils/newMarks'
+import { extrasSummary, fmtMin, hhmmToMin, nextMorningLabel } from '../../utils/shortStayAvailability'
 
 const SOURCE = { whatsapp: 'WhatsApp', messenger: 'Messenger', website: 'Website' }
 const digits = (v?: string | null) => (v || '').replace(/\D/g, '')
@@ -74,8 +75,13 @@ export function RequestPanel({ request: r, rooms, venues, bookings, urgent, wait
   }
   // Booked by hand already (the guest called): that booking is not "taken", it is this request.
   const found = bookedAlready(r, bookings)
+  const shortHours = r.stay_hours ? Number(r.stay_hours) : 0
+  const shortStart = r.stay_start ? r.stay_start.slice(0, 5) : ''
+  const shortFacts = shortHours ? { stay_hours: shortHours, stay_half: (shortStart && shortStart >= '12:00' ? 1 : 0) as 0 | 1, stay_start: shortStart || undefined } : undefined
+  const shortEndMin = shortHours && shortStart ? hhmmToMin(shortStart) + shortHours * 60 : 0
+  const extrasLabel = r.extras ? extrasSummary(r.extras) : ''
   // A website request can ask for several rooms (2026-11-26); each one is checked.
-  const taken = found ? [] : unitsOf(r).filter(u => !(rooms.some(x => x.id === u) ? isRoomAvailable(u, r.check_in, r.check_out, bookings) : isVenueRangeAvailable(u, r.check_in, r.check_out, bookings)))
+  const taken = found ? [] : unitsOf(r).filter(u => !(rooms.some(x => x.id === u) ? isRoomAvailable(u, r.check_in, r.check_out, bookings, undefined, shortFacts) : isVenueRangeAvailable(u, r.check_in, r.check_out, bookings)))
   const [removing, setRemoving] = useState(false)
   const [copied, setCopied] = useState(false)
   const paid = !!r.pay_amount
@@ -171,24 +177,49 @@ export function RequestPanel({ request: r, rooms, venues, bookings, urgent, wait
         </div>
 
         <div className="grid gap-2.5">
-          <div className="bw-arrive relative grid grid-cols-[1fr_auto_1fr_auto] rounded-xl bg-softbg">
-            <NewTag id="request-ticket" />
-            {end(r.check_in, 'In')}
-            <span className="grid place-items-center content-center gap-0.5 px-0.5 text-[11px] font-bold text-gold-800" title={nights + (nights === 1 ? ' night' : ' nights')}>
-              <Moon className="w-[18px] h-[18px] text-gold-600" />{nights}
-            </span>
-            {end(r.check_out, 'Out')}
-            <span className={'grid place-items-center content-center gap-0.5 rounded-r-xl px-3.5 text-white transition-colors duration-300 ' + (taken.length ? 'bg-danger-600' : 'bg-ink-900')}>
-              <BedDouble className="w-[18px] h-[18px] opacity-70" />
-              <b className={'font-display font-bold leading-none text-center ' + (tile.length > 5 ? 'text-[14px] max-w-[6.5rem]' : 'text-[22px]')}>{tile}</b>
-              <small className="text-[10px] font-bold uppercase opacity-85">{taken.length ? 'Taken' : allRooms ? (units.length > 1 ? 'Rooms' : 'Room') : 'Venue'}</small>
-            </span>
-          </div>
-          {(r.guests || r.arrival || breakfast) && (
+          {shortHours > 0 ? (
+            <div className="bw-arrive relative grid grid-cols-[1fr_auto_1fr_auto] rounded-xl bg-softbg">
+              <NewTag id="request-ticket" />
+              <div className="grid gap-px px-2 py-2.5 text-center">
+                <span className="flex items-center justify-center gap-1 text-[11px] font-bold uppercase tracking-wide text-muted"><CalendarDays className="w-3.5 h-3.5 text-gold-600" />In</span>
+                <b className="font-display text-[20px] leading-tight font-bold tabular-nums text-main">{shortStart ? fmtMin(hhmmToMin(shortStart)) : '—'}</b>
+                <span className="text-[12px] font-semibold text-muted">{shortDay(r.check_in)}</span>
+              </div>
+              <span className="grid place-items-center content-center gap-0.5 px-0.5 text-[11px] font-bold text-gold-800" title={`${shortHours} hours`}>
+                <Clock className="w-[18px] h-[18px] text-gold-600" />{shortHours}h
+              </span>
+              <div className="grid gap-px px-2 py-2.5 text-center">
+                <span className="flex items-center justify-center gap-1 text-[11px] font-bold uppercase tracking-wide text-muted"><CalendarDays className="w-3.5 h-3.5 text-gold-600" />Out</span>
+                <b className="font-display text-[20px] leading-tight font-bold tabular-nums text-main">{shortEndMin ? fmtMin(shortEndMin) : '—'}</b>
+                <span className="text-[12px] font-semibold text-muted">{shortEndMin >= 1440 ? nextMorningLabel(r.check_in) : shortDay(r.check_in)}</span>
+              </div>
+              <span className={'grid place-items-center content-center gap-0.5 rounded-r-xl px-3.5 text-white transition-colors duration-300 ' + (taken.length ? 'bg-danger-600' : 'bg-ink-900')}>
+                <BedDouble className="w-[18px] h-[18px] opacity-70" />
+                <b className={'font-display font-bold leading-none text-center ' + (tile.length > 5 ? 'text-[14px] max-w-[6.5rem]' : 'text-[22px]')}>{tile}</b>
+                <small className="text-[10px] font-bold uppercase opacity-85">{taken.length ? 'Taken' : 'Room'}</small>
+              </span>
+            </div>
+          ) : (
+            <div className="bw-arrive relative grid grid-cols-[1fr_auto_1fr_auto] rounded-xl bg-softbg">
+              <NewTag id="request-ticket" />
+              {end(r.check_in, 'In')}
+              <span className="grid place-items-center content-center gap-0.5 px-0.5 text-[11px] font-bold text-gold-800" title={nights + (nights === 1 ? ' night' : ' nights')}>
+                <Moon className="w-[18px] h-[18px] text-gold-600" />{nights}
+              </span>
+              {end(r.check_out, 'Out')}
+              <span className={'grid place-items-center content-center gap-0.5 rounded-r-xl px-3.5 text-white transition-colors duration-300 ' + (taken.length ? 'bg-danger-600' : 'bg-ink-900')}>
+                <BedDouble className="w-[18px] h-[18px] opacity-70" />
+                <b className={'font-display font-bold leading-none text-center ' + (tile.length > 5 ? 'text-[14px] max-w-[6.5rem]' : 'text-[22px]')}>{tile}</b>
+                <small className="text-[10px] font-bold uppercase opacity-85">{taken.length ? 'Taken' : allRooms ? (units.length > 1 ? 'Rooms' : 'Room') : 'Venue'}</small>
+              </span>
+            </div>
+          )}
+          {(r.guests || r.arrival || breakfast || extrasLabel) && (
             <div className="flex flex-wrap justify-evenly gap-x-3 gap-y-1.5 text-[13px] font-semibold text-main">
               {r.guests ? <span className="inline-flex items-center gap-1.5"><Users className="w-[15px] h-[15px] text-gold-600" />{r.guests} {r.guests > 1 ? 'guests' : 'guest'}</span> : null}
               {r.arrival && <span className="inline-flex items-center gap-1.5"><Clock className="w-[15px] h-[15px] text-gold-600" />{r.arrival}</span>}
               {breakfast && <span className="inline-flex items-center gap-1.5"><Coffee className="w-[15px] h-[15px] text-gold-600" />Breakfast</span>}
+              {extrasLabel && <span className="inline-flex items-center gap-1.5 text-gold-800">{extrasLabel}</span>}
             </div>
           )}
           {r.companions?.length ? <p className="text-[14px] font-semibold text-main"><span className="text-muted">with</span> {r.companions.join(', ')}</p> : null}
@@ -280,8 +311,8 @@ export function RequestPanel({ request: r, rooms, venues, bookings, urgent, wait
               <b className="font-display text-[18px] font-bold tabular-nums text-main">{pesoWhole(r.quoted_total)}</b>
             </div>
             <div className="flex-1 rounded-lg bg-gold-100 px-3 py-2.5">
-              <span className="block text-[12px] font-semibold text-gold-800">Deposit asked</span>
-              <b className="font-display text-[18px] font-bold tabular-nums text-main">{pesoWhole(r.quoted_total / 2)}</b>
+              <span className="block text-[12px] font-semibold text-gold-800">{shortHours ? 'Full pay asked' : 'Deposit asked'}</span>
+              <b className="font-display text-[18px] font-bold tabular-nums text-main">{pesoWhole(shortHours ? r.quoted_total : r.quoted_total / 2)}</b>
             </div>
           </div>
         ) : null}

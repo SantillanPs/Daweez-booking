@@ -85,7 +85,7 @@ export function RequestBell({ requests, taken, hidden, onHide, unitName, onOpen 
                 className="w-full min-h-11 flex items-center gap-2 rounded-lg px-2 text-left text-[13px] hover:bg-softbg active:scale-[0.98] transition-[background-color,transform] cursor-pointer">
                 <RequestMark source={r.source} />
                 <b className="font-semibold text-main">{unitsOf(r).map(unitName).join(' + ')}</b>
-                <span className="text-muted">{shortDay(r.check_in)} → {shortDay(r.check_out)}</span>
+                <span className="text-muted">{r.stay_hours ? `${shortDay(r.check_in)} · ${r.stay_hours}h` : `${shortDay(r.check_in)} → ${shortDay(r.check_out)}`}</span>
                 {taken.has(r.id) ? (
                   <span className="rounded-full bg-danger-50 px-1.5 text-[11px] font-bold text-danger-600">Taken</span>
                 ) : isCashInPerson(r) ? (() => {
