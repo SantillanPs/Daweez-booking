@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Booking, EquipmentRental, Room, Venue } from '../../types/booking'
 import { getRooms, getTakenStays, getVenues } from '../../utils/db'
@@ -35,21 +35,6 @@ const TOWN = 'Tandag City, Surigao del Sur'
 const MAP_Q = 'Daweez Pension House, Tandag City, Surigao del Sur'
 // the hotel's Facebook page (Sebastian, 2026-11-17: facebook.com/daweeztandag); m.me opens a chat with it
 const MESSENGER = 'https://m.me/daweeztandag'
-// the hotel's FAQ and booking-policy posts on Facebook, in the site's plain words (Sebastian, 2026-11-17)
-const FAQ: [string, string][] = [
-  ['Where are you?', 'Purok Kanipaan, San Agustin Sur, Tandag City. Search Daweez Pension House on Google Maps.'],
-  ['When is check-in and check-out?', 'Check in from 2 PM. Check out by 12 noon.'],
-  ['Can I check in early or leave late?', 'Yes, at ₱100 an hour. Leaving more than 3 hours late is charged one night.'],
-  ['How much do I pay to book a room?', 'Half the stay. The rest is paid when you check in.'],
-  ['How can I pay?', 'Cash, GCash, or a bank transfer to BPI, Landbank or Security Bank.'],
-  ['Can I get my money back if I cancel?', 'No. What you paid to book is not refunded, but it can move to another free date.'],
-  ['Can I change my dates?', 'Yes, to other free dates. Tell us ahead of time.'],
-  ['Is there a deposit for the Vacation House?', 'Yes, ₱2,000 when you check in, on top of the booking. The rest of the bill is paid then too.'],
-  ['Can I walk in?', 'Yes, if a room is free. Guests with a reservation come first.'],
-  ['Is breakfast included?', 'No. You can order from our menu ahead or here.'],
-  ['Is there Wi-Fi?', 'Yes. Ask the front desk for your Wi-Fi voucher.'],
-  ['Is there parking?', 'Yes, free for our guests.'],
-]
 
 // The hotel's own photos, resized into public/website. Every room's photo and the Gazebo's are the ones on
 // its Airbnb listing (Sebastian, 2026-11-19: "airbnb has the gazebo photos you needed"); the Gazebo is the
@@ -121,16 +106,6 @@ function Count({ value }: { value: number }) {
   return <span ref={ref} className="num" />
 }
 
-/** A row of equal buttons with a block that slides under the pressed one. */
-function Slide({ items, on, pick, className }: { items: string[]; on: number; pick: (i: number) => void; className: string }) {
-  return (
-    <div className={'slide ' + className} style={{ '--n': items.length, '--on': on } as React.CSSProperties} role="group">
-      <i />
-      {items.map((t, i) => <button key={t} type="button" aria-pressed={on === i} onClick={() => pick(i)}>{t}</button>)}
-    </div>
-  )
-}
-
 const CUP = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z" /><path d="M16 10h1.5a2.5 2.5 0 0 1 0 5H16" /><path d="M8 3c0 1.5 1 1.5 1 3M12 3c0 1.5 1 1.5 1 3" /></svg>
 const ic = (d: React.ReactNode) => <svg className="ic" viewBox="0 0 24 24" aria-hidden="true">{d}</svg>
 const BED = ic(<path d="M2 20v-8a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v8M2 16h20M6 10V6h5v4M13 10V6h5v4" />)
@@ -141,8 +116,14 @@ const PLUS = ic(<path d="M12 5v14M5 12h14" />)
 const CHECK = ic(<path d="M20 6 9 17l-5-5" />)
 const XMARK = ic(<path d="M18 6 6 18M6 6l12 12" />)
 const LEFT = ic(<path d="m15 18-6-6 6-6" />)
-const CHAT = ic(<path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.5L3 21l1.9-5.7A8.5 8.5 0 1 1 21 11.5Z" />)
 const USERS = ic(<><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8" /></>)
+const MSG_IC = <svg className="msg-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.14 2 11.25c0 2.91 1.45 5.5 3.72 7.2V22l3.4-1.87c.91.25 1.88.39 2.88.39 5.52 0 10-4.14 10-9.27C22 6.14 17.52 2 12 2zm1 12.46-2.55-2.72-4.97 2.72 5.47-5.8 2.61 2.72 4.91-2.72-5.47 5.8z" /></svg>
+const A2_FAQ: [string, string][] = [
+  ['Short stay hours?', 'Choose 3, 6, or 12 hours (arrive 6 AM–10 PM), paid in full ahead so your room is ready.'],
+  ['Cancellation policy?', 'Deposits are non-refundable, but can move to other free dates with advance notice.'],
+  ['Breakfast?', 'Optional — add it on the Reserve page or order from our menu when you arrive.'],
+  ['Vacation House deposit?', '₱2,000 refundable security deposit collected at check-in.'],
+]
 
 export function Website() {
   useEffect(() => {
@@ -260,8 +241,6 @@ const readBook = () => { const b = new URLSearchParams(location.search).get('boo
 const venuePhoto = (id: string) => id === 'venue-vacation' ? '/website/vacation-house.webp' : id === 'venue-exclusive' ? '/website/hero.webp'
   : VENUE_PICS[id] ? `/website/${VENUE_PICS[id][0]}.webp` : undefined
 const EX_NOTE = ['Every room and the Gazebo', 'Every room and every venue']
-/** The headline's words rise one after another (the hero mock C, Sebastian, 2026-12-01). */
-const W = ({ i, children }: { i: number; children: string }) => <span className="w" style={{ animationDelay: (.1 + i * .13).toFixed(2) + 's' }}>{children}</span>
 
 /** What the guest has picked on Reserve: rooms, or one venue (its kind is the one shown on its card). */
 interface Basket { rooms: string[]; venue?: string }
@@ -291,7 +270,11 @@ function Site() {
   const [solid, setSolid] = useState(false)
   const [book, setBook] = useState<Tab | null>(readBook)
   const [pick, setPick] = useState<Basket>({ rooms: [] })
+  const [activePanel, setActivePanel] = useState(0)
+  const [openFaq, setOpenFaq] = useState<number | null>(null)
+  const [showMobBar, setShowMobBar] = useState(false)
   const heroRef = useRef<HTMLElement>(null)
+  const exclRef = useRef<HTMLElement>(null)
   const nights = nightsOf(checkIn, checkOut)
 
   useEffect(() => {
@@ -318,16 +301,30 @@ function Site() {
     return () => io.disconnect()
   }, [book])
 
-  // Each part further down rises in once as it scrolls into view (Sebastian, 2026-11-17: "apply all with full").
-  const seen = useRef<IntersectionObserver | null>(null)
-  const reveal = useCallback((el: HTMLElement | null) => {
-    if (!el) return
-    seen.current ??= new IntersectionObserver(es => es.forEach(e => {
-      if (e.isIntersecting) { e.target.classList.add('in'); seen.current?.unobserve(e.target) }
-    }), { threshold: .15 })
-    seen.current.observe(el)
-  }, [])
-  useEffect(() => () => { seen.current?.disconnect(); seen.current = null }, [])
+  useEffect(() => {
+    if (book) return
+    let raf = 0
+    const update = () => {
+      raf = 0
+      const y = scrollY
+      const vh = innerHeight || 800
+      const heroEl = heroRef.current
+      if (heroEl) {
+        heroEl.style.setProperty('--sy', Math.min(240, y) + 'px')
+        setShowMobBar(y > heroEl.offsetHeight - 40)
+      }
+      const exEl = exclRef.current
+      if (exEl) {
+        const r = exEl.getBoundingClientRect()
+        const p = Math.max(0, Math.min(1, (vh - r.top) / (vh + r.height)))
+        exEl.style.setProperty('--ex-p', p.toFixed(4))
+      }
+    }
+    const onScroll = () => { if (!raf) raf = requestAnimationFrame(update) }
+    raf = requestAnimationFrame(update)
+    addEventListener('scroll', onScroll, { passive: true })
+    return () => { removeEventListener('scroll', onScroll); if (raf) cancelAnimationFrame(raf) }
+  }, [book])
 
   const rooms = useQuery<Room[]>({ queryKey: ['rooms'], queryFn: getRooms, staleTime: 5 * 60_000 })
   const venues = useQuery<Venue[]>({ queryKey: ['venues'], queryFn: getVenues, staleTime: 5 * 60_000 })
@@ -342,10 +339,13 @@ function Site() {
     const sell = roomList.filter(r => r[k])
     return { h, k, price: Math.min(...sell.map(r => r[k]!)), sell, photo: photoOf(sell) }
   }).filter(s => s.sell.length), [roomList])
+  const cheapestShort = short.length ? Math.min(...short.map(s => s.price)) : 0
   const shortRooms = useMemo(() => roomList.filter(r => shortStayHoursOf(r).length > 0), [roomList])
 
   const venue = (id: string) => venues.data?.find(v => v.id === id)
   const vh = venue('venue-vacation'), gazebo = venue('venue-gazebo'), garden = venue('venue-garden'), whole = venue('venue-exclusive')
+  const venuePrices = [vh, gazebo, garden].filter(Boolean).map(v => v!.base_price)
+  const cheapestVenue = venuePrices.length ? Math.min(...venuePrices) : 4500
 
   // The bar says which part the guest is in (Sebastian, 2026-11-17): one gold line slides under that part's link.
   const links = useRef<HTMLDivElement>(null)
@@ -588,170 +588,312 @@ function Site() {
           <a className="brand" href="#top"><img src={logo} alt="" />Daweez</a>
           <div className={'links' + (solid && here ? ' marked' : '')} ref={links}>
             <span className="mark" aria-hidden="true" />
-            <a href="#look">Look around</a><a href="#events">Events</a>
-            {whole && <a href="#exclusive" className="xl">Exclusive</a>}<a href="#faq">FAQ</a><a href="#find">Find us</a>
+            <a href="#stays">Spaces</a><a href="#look">Inside</a><a href="#events">Events</a>
+            <a href="#faq">FAQ</a><a href="#find">Find us</a>
             <a className="cta" href="?book=rooms" onClick={e => openBook('rooms', e)}>Reserve</a>
           </div>
         </div>
       </nav>
 
-      <header className="hero" id="top" ref={heroRef}>
-        <img className="bg" src="/website/hero.webp" alt="Daweez Pension House at dusk" />
+      <header className="a-hero" id="top" ref={heroRef}>
+        <div className="a-hero-frame">
+          <img src="/website/hero.webp" alt="Daweez Pension House at dusk" />
+        </div>
         <div className="wrap">
-          <div className="kick">Tandag City · Surigao del Sur</div>
-          <h1 className="ww"><span className="lt"><W i={0}>Where</W> <W i={1}>comfort</W></span>
-            <span className="hv"><W i={2}>feels</W> <W i={3}>like</W> <span className="u w" style={{ animationDelay: '.65s' }}>home.<svg viewBox="0 0 200 12" preserveAspectRatio="none" aria-hidden="true"><path d="M3 8 C 50 2, 120 2, 197 7" /></svg></span></span></h1>
-          <div className="hrow">
-            {cheapest > 0 && <span className="from num">Rooms from <b>{pesoWhole(cheapest)}</b> a night</span>}
-            <a className="chat" href={MESSENGER} target="_blank" rel="noopener">{CHAT}Message us</a>
+          <div className="a-loc"><span>Tandag City, Surigao del Sur</span></div>
+          <h1 className="a-h1">
+            <span className="a-mask"><span>Where comfort</span></span>
+            <span className="a-mask"><span>feels like home.</span></span>
+          </h1>
+          <div className="a-hero-sub">
+            <div className="a-hero-sub-in">
+              <a className="btn-gold" href="?book=rooms" onClick={e => openBook('rooms', e)}>Reserve a stay</a>
+              <a className="btn-ghost-dark" href={MESSENGER} target="_blank" rel="noopener">{MSG_IC}Message us</a>
+            </div>
           </div>
         </div>
       </header>
 
-      <div className="wrap bar">
-        <form autoComplete="off" onSubmit={e => { e.preventDefault(); if (nights) openBook('rooms') }}>
-          <label className="date" onClick={openCalendar}><span>Check in</span><input type="date" min={today} value={checkIn} onChange={e => e.target.value && changeIn(e.target.value)} /></label>
-          <label className="date" onClick={openCalendar}><span>Check out</span><input type="date" min={addDays(checkIn, 1)} value={checkOut} onChange={e => e.target.value && setCheckOut(e.target.value)} /></label>
-          <button type="submit">See rooms</button>
-        </form>
-        {/* How a reservation goes, before the guest starts (Sebastian, 2026-11-26, the reserve-flow mock). */}
-        <div className="how" aria-hidden="true"><i>1</i>Pick rooms<hr /><i>2</i>Your details<hr /><i>3</i>Pay half</div>
-        <p className="hint num" key={`${checkIn}${checkOut}`}>{nights > 0 ? `${nights} night${nights > 1 ? 's' : ''}, ${longDay(checkIn)} to ${longDay(checkOut)}` : 'Check-out comes after check-in.'}</p>
-      </div>
-
-      {/* The kinds of reservation, each a colour and an icon, the same as Reserve's tabs (Sebastian, 2026-12-01: "make it
-          distinguishable that rooms, venues, and exclusive are different types of reservations"). */}
-      <div className="wrap kstrip">
-        {TABS.map(t => {
-          const tiles: [string | undefined, string, string][] =
-            t.k === 'rooms' ? [[photoOf(roomList.filter(r => r.room_number === 5)) || photoOf(roomList), `${roomList.length || 10} rooms`, cheapest ? `from ${pesoWhole(cheapest)} a night` : '']]
-            : t.k === 'venues' ? [vh, garden].filter(Boolean).map(v => [venuePhoto(v!.id), v!.name, `${v!.id === vh?.id ? 'from ' : ''}${pesoWhole(v!.base_price)} a day`])
-            : t.k === 'short' ? (short.length ? [[short[0].photo, `Rooms ${[...new Set(short.flatMap(s => s.sell.map(r => r.room_number)))].sort((a, b) => a - b).join(', ')}`, `${short.map(s => s.h).join(', ')} hours · from ${pesoWhole(Math.min(...short.map(s => s.price)))}`]] : [])
-            : whole ? [['/website/hero.webp', whole.name, `from ${pesoWhole(whole.base_price)} a day`]] : []
-          if (!tiles.length) return null
-          return (
-            <div key={t.k} className={'kgrp k-' + t.k + (t.k === 'venues' ? ' two' : '')}>
-              <div className="kh">{t.ic}{t.t}<small>{t.per}</small></div>
-              <div className="ktiles">{tiles.map(([src, b, s]) => (
-                <a key={b} className="ktile" href={'?book=' + t.k} onClick={e => openBook(t.k, e)}>
-                  <div className="kph">{src ? <img src={src} alt="" loading="lazy" /> : <div className="no" />}</div><b>{b}</b><small className="num">{s}</small></a>))}</div>
-            </div>
-          )
-        })}
-      </div>
-
-      <section id="look"><div className="wrap">
-        <div className="head rv" ref={reveal}><div><div className="eyebrow">Look around</div><h2>Inside Daweez</h2></div></div>
-        <div className="look rvg" ref={reveal}>
-          {LOOK.map(([c, f, label]) => (
-            <button key={c} className={c} onClick={e => setLook({ src: `/website/${f}.webp`, from: e.currentTarget.getBoundingClientRect() })}>
-              <img src={`/website/${f}.webp`} alt={label} loading="lazy" /><small>{label}</small>
-            </button>
-          ))}
+      <div className="orient-bar">
+        <div className="wrap c2-orient">
+          <span className="c2-orient-chip"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>24/7 Desk</span>
+          <span className="c2-orient-chip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></svg>San Agustin Sur, Tandag</span>
+          <span className="c2-orient-chip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.55a11 11 0 0 1 14.08 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01" /></svg>Free Parking &amp; Wi-Fi</span>
+          <a className="c2-orient-chip num" href={`tel:${PHONE.replace(/\D/g, '')}`}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z" /></svg>{PHONE}</a>
         </div>
-      </div></section>
+      </div>
 
-      {(vh || gazebo || garden) && (
-        <section className="events" id="events"><div className="wrap">
-          <div className="rv" ref={reveal}><div className="eyebrow">Events</div><h2>Your party, our grounds</h2></div>
-          <div className="ev rvg" ref={reveal}>
-            {vh && vhKind && (
-              <div className="vh">
-                <img src="/website/vacation-house.webp" alt="The Vacation House" loading="lazy" />
-                <button className="open" aria-label={`See ${VH_PICS.length} photos of the ${vh.name}`}
-                  onClick={e => setGal({ title: vh.name, photos: VH_PICS, at: 0, from: e.currentTarget.getBoundingClientRect(), ask: askVh })}>
-                  <span className="pics">{PICS_ICON}{VH_PICS.length}</span>
-                </button>
-                <div className="in">
-                  <h3>{vh.name}</h3>
-                  {vhKinds.length > 1 && <Slide className="kinds" items={vhKinds.map(k => k.label)} on={vhKinds.indexOf(vhKind)} pick={setKind} />}
-                  <div className="price"><Count value={vhKind.price} /><small>a day</small>
-                    <button className="ask" onClick={askVh}>Reserve</button></div>
-                  <div className="what">{VH_NOTE[vhKinds.indexOf(vhKind)] || ''}</div>
+      <section className="a-sec" id="stays">
+        <div className="wrap">
+          <div className="a-sec-head">
+            <h2>Stay &amp; gather</h2>
+          </div>
+          <div className="a-panels">
+            <div className={'a-panel' + (activePanel === 0 ? ' is-on' : '')} onMouseEnter={() => setActivePanel(0)}>
+              <img src={photoOf(roomList.filter(r => r.room_number === 5)) || photoOf(roomList) || '/website/room-5.webp'} alt="10 Rooms" />
+              <div className="a-panel-in">
+                <span className="a-panel-tag">Overnight · Short stay</span>
+                <div className="a-panel-bot">
+                  <h3>{roomList.length || 10} Rooms</h3>
+                  <p className="num">
+                    {cheapest > 0 ? `${pesoWhole(cheapest)}/night` : ''}
+                    {cheapest > 0 && cheapestShort > 0 ? ' · ' : ''}
+                    {cheapestShort > 0 ? `${pesoWhole(cheapestShort)} short stay` : ''}
+                  </p>
+                  <div className="a-panel-acts">
+                    <button type="button" onClick={e => openBook('rooms', e)}>Overnight</button>
+                    {short.length > 0 && <button type="button" className="sec" onClick={e => openBook('short', e)}>Short stay</button>}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {(vh || gazebo || garden) && (
+              <div className={'a-panel' + (activePanel === 1 ? ' is-on' : '')} onMouseEnter={() => setActivePanel(1)}>
+                <img src="/website/garden.webp" alt="Event Venues" />
+                <div className="a-panel-in">
+                  <span className="a-panel-tag">Celebrations</span>
+                  <div className="a-panel-bot">
+                    <h3>Event Venues</h3>
+                    <p className="num">From {pesoWhole(cheapestVenue)} a day</p>
+                    <div className="a-panel-acts">
+                      <button type="button" onClick={e => openBook('venues', e)}>Check dates</button>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
-            {[gazebo, garden].map(v => v && (() => {
-              const pics = VENUE_PICS[v.id]
-              const cover = pics && `/website/${pics[0]}.webp`
-              return (
-              <button key={v.id} className="cell" onClick={e => pics
-                ? setGal({ title: v.name, photos: pics, at: 0, from: e.currentTarget.getBoundingClientRect(), ask: e2 => askVenue(v, e2) })
-                : askVenue(v, e)}>
-                {pics ? <><img src={cover} alt={v.name} loading="lazy" /><span className="pics">{PICS_ICON}{pics.length}</span></> : <div className="none">G</div>}
-                <div className="in"><h3>{v.name}</h3><b className="num">{pesoWhole(v.base_price)}</b></div>
-              </button>
-              )
-            })())}
-          </div>
-          <div className="held rv" ref={reveal}>
-            <div className="hh"><h3>Held here</h3><span>Swipe →</span></div>
-            <div className="strip">
-              {HELD.map(([p, shape], i) => (
-                <button key={p} className={shape} aria-label={`Party photo ${i + 1}`}
-                  onClick={e => setGal({ title: 'Held here', photos: HELD.map(h => h[0]), at: i, from: e.currentTarget.getBoundingClientRect() })}>
-                  <img src={`/website/${p}.webp`} alt="" loading="lazy" />
-                </button>
-              ))}
-            </div>
-          </div>
-        </div></section>
-      )}
 
-      {whole && exKind && (
-        <section className="xsec" id="exclusive">
-          <div className="excl">
-            <img className="xbg" src="/website/hero.webp" alt="" loading="lazy" />
-            <svg className="seal" viewBox="0 0 120 120" aria-hidden="true">
-              <defs><path id="dw-ring" d="M60 60m-46 0a46 46 0 1 1 92 0a46 46 0 1 1-92 0" /></defs>
-              <circle cx="60" cy="60" r="58" fill="#D0AB60" />
-              <g className="spin"><text><textPath href="#dw-ring">ONE GROUP · NO OTHER GUESTS · EXCLUSIVE ·</textPath></text></g>
-              <text x="60" y="71" textAnchor="middle" className="sd">D</text>
-            </svg>
-            <div className="xin rvg" ref={reveal}>
-              <div className="eyebrow">{whole.name}</div>
-              <h2 className="xh">Have Daweez <em>all to yourselves.</em></h2>
-              {exKinds.length > 1 && <Slide className="ekinds" items={exKinds.map(k => k.label)} on={exKinds.indexOf(exKind)} pick={setExOn} />}
-              <p className="xinc">Every room and the Gazebo <span className={'xmore' + (exKind.key ? ' on' : '')}>+ the Vacation House &amp; Garden</span></p>
-              <div className="xfoot"><span className="xprice"><Count value={exKind.price} /></span><small>a day</small>
-                <button className="ask" onClick={e => askVenue(whole, e)}>Reserve</button></div>
+            {whole && (
+              <div className={'a-panel' + (activePanel === 2 ? ' is-on' : '')} onMouseEnter={() => setActivePanel(2)}>
+                <img src="/website/hero.webp" alt="Whole House" />
+                <div className="a-panel-in">
+                  <span className="a-panel-tag">Exclusive</span>
+                  <div className="a-panel-bot">
+                    <h3>Whole House</h3>
+                    <p className="num">From {pesoWhole(whole.base_price)} a day</p>
+                    <div className="a-panel-acts">
+                      <button type="button" onClick={e => openBook('exclusive', e)}>Reserve</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <section className="a-sec a-sec-tight" id="look">
+        <div className="wrap">
+          <div className="a-sec-head">
+            <h2>Inside</h2>
+          </div>
+          <div className="a-look">
+            {LOOK.map(([c, f, label], i) => (
+              <button key={c} type="button" className={'a-look-tile' + (c === 'a' ? ' tall-l' : c === 'd' ? ' tall-r' : '')}
+                onClick={e => setGal({ title: 'Inside Daweez', photos: LOOK.map(l => l[1]), at: i, from: e.currentTarget.getBoundingClientRect() })}>
+                <img src={`/website/${f}.webp`} alt={label} loading="lazy" /><small>{label}</small>
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {(vh || gazebo || garden) && (
+        <section className="a-events" id="events">
+          <div className="wrap">
+            <div className="a-sec-head">
+              <h2>Events</h2>
+            </div>
+            <div className="c2-ev-cards">
+              {vh && vhKind && (
+                <div className="c2-ev-card">
+                  <img src="/website/vacation-house.webp" alt={vh.name} loading="lazy" />
+                  <button type="button" className="c2-ev-open" aria-label={`See ${VH_PICS.length} photos of the ${vh.name}`}
+                    onClick={e => setGal({ title: vh.name, photos: VH_PICS, at: 0, from: e.currentTarget.getBoundingClientRect(), ask: askVh })} />
+                  <div className="c2-ev-in">
+                    <h3>{vh.name}</h3>
+                    {vhKinds.length > 1 && (
+                      <div className="a2-tiers" role="group" aria-label="Vacation house package">
+                        {vhKinds.map((k, j) => (
+                          <button key={k.label} type="button" aria-pressed={vhKinds.indexOf(vhKind) === j} onClick={() => setKind(j)}>
+                            {k.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <div className="c2-ev-foot">
+                      <b><Count value={vhKind.price} /></b>
+                      <button type="button" className="btn-gold btn-sm" onClick={askVh}>Check dates</button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {[garden, gazebo].map(v => v && (() => {
+                const pics = VENUE_PICS[v.id]
+                const cover = pics ? `/website/${pics[0]}.webp` : '/website/garden.webp'
+                return (
+                  <div key={v.id} className="c2-ev-card">
+                    <img src={cover} alt={v.name} loading="lazy" />
+                    <button type="button" className="c2-ev-open" aria-label={`See photos of ${v.name}`}
+                      onClick={e => pics
+                        ? setGal({ title: v.name, photos: pics, at: 0, from: e.currentTarget.getBoundingClientRect(), ask: e2 => askVenue(v, e2) })
+                        : askVenue(v, e)} />
+                    <div className="c2-ev-in">
+                      <h3>{v.name}</h3>
+                      <div className="c2-ev-foot">
+                        <b className="num">{pesoWhole(v.base_price)}</b>
+                        <button type="button" className="btn-gold btn-sm" onClick={e => askVenue(v, e)}>Check dates</button>
+                      </div>
+                    </div>
+                  </div>
+                )
+              })())}
+            </div>
+
+            <div className="a-marquee-head">
+              <h3>Held here</h3>
+            </div>
+            <div className="a-marquee">
+              <div className="a-marquee-track">
+                {[...HELD, ...HELD].map(([p, shape], idx) => (
+                  <button key={`${p}-${idx}`} type="button" className={'a-marquee-item' + (shape === 'wide' ? ' wide' : '')}
+                    aria-label={`Party photo ${(idx % HELD.length) + 1}`}
+                    onClick={e => setGal({ title: 'Held here', photos: HELD.map(h => h[0]), at: idx % HELD.length, from: e.currentTarget.getBoundingClientRect() })}>
+                    <img src={`/website/${p}.webp`} alt="" loading="lazy" />
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         </section>
       )}
 
-      <section><div className="wrap">
-        <div className="head rv" ref={reveal}><div><div className="eyebrow">Booking</div><h2>Three steps</h2></div></div>
-        <div className="steps rvg" ref={reveal}>
-          <div><b>Send a request</b><span>Pick a room and dates. Nothing is charged yet.</span></div>
-          <div><b>The desk confirms</b><span>We call or message you to say it's yours.</span></div>
-          <div><b>Pay half to keep it</b><span>By GCash or bank. Check in from 2 PM.</span></div>
-        </div>
-      </div></section>
+      {whole && exKind && (
+        <section className="a-excl" id="exclusive" ref={exclRef}>
+          <img src="/website/hero.webp" alt={whole.name} loading="lazy" />
+          <div className="a-excl-frame" aria-hidden="true" />
+          <div className="wrap">
+            <h2>Have Daweez all to yourselves.</h2>
+            <p className="a-excl-sub">Only your group on the grounds — every room and the Gazebo, or the entire property including the Vacation House and Garden.</p>
+            {exKinds.length > 1 && (
+              <div className="a-tier-row" role="group" aria-label="Exclusive package">
+                {exKinds.map((k, j) => (
+                  <button key={k.label} type="button" aria-pressed={exKinds.indexOf(exKind) === j} onClick={() => setExOn(j)}>
+                    {k.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="a-excl-foot">
+              <b><Count value={exKind.price} /></b>
+              <span>a day · {EX_NOTE[exOn] || 'Every room and the Gazebo'}</span>
+              <button type="button" className="btn-gold" onClick={e => askVenue(whole, e)}>Check availability</button>
+            </div>
+          </div>
+        </section>
+      )}
 
-      <section id="faq"><div className="wrap">
-        <div className="head rv" ref={reveal}><div><div className="eyebrow">Good to know</div><h2>Questions</h2></div></div>
-        <div className="faq rvg" ref={reveal}>
-          {FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}
+      <section className="a-sec" id="faq">
+        <div className="wrap">
+          <div className="a-sec-head"><h2>Good to know</h2></div>
+          <div className="c2-glance">
+            <div className="c2-glance-chip">
+              <small>Check-in &amp; Check-out</small>
+              <b className="num">Check in from 2:00 PM · Check out by 12:00 noon</b>
+              <span className="glance-note">Early check-in or late check-out is ₱100/hr</span>
+            </div>
+            <div className="c2-glance-chip">
+              <small>How to reserve</small>
+              <b>Pay half to hold your room, pay the rest at check-in</b>
+            </div>
+            <div className="c2-glance-chip">
+              <small>Ways to pay</small>
+              <b>Cash at the desk, GCash, BPI, or Landbank</b>
+            </div>
+            <div className="c2-glance-chip">
+              <small>Changing your dates</small>
+              <b>Move your booking to another free date for free</b>
+            </div>
+          </div>
+          <div className="faq-grid">
+            {A2_FAQ.map(([q, a], idx) => {
+              const isOpen = openFaq === idx
+              return (
+                <div key={q} className="faq-item" data-open={isOpen}>
+                  <button type="button" className="faq-q" aria-expanded={isOpen} onClick={() => setOpenFaq(isOpen ? null : idx)}>
+                    <span>{q}</span>
+                    <span className="plus" aria-hidden="true">+</span>
+                  </button>
+                  <div className="faq-a"><div><p>{a}</p></div></div>
+                </div>
+              )
+            })}
+          </div>
         </div>
-      </div></section>
+      </section>
 
-      <section id="find"><div className="wrap find">
-        <div className="pic">
-          <iframe title="Map" loading="lazy" referrerPolicy="no-referrer-when-downgrade" src={`https://www.google.com/maps?q=${encodeURIComponent(MAP_Q)}&output=embed`} />
-          <a href={`https://www.google.com/maps/search/${encodeURIComponent(MAP_Q)}`} target="_blank" rel="noopener">Directions ↗</a>
+      <section className="a-sec a-sec-tight" id="find">
+        <div className="wrap">
+          <div className="a-sec-head"><h2>Come over</h2></div>
+          <div className="find-grid">
+            <div className="find-map">
+              <iframe title="Map" loading="lazy" referrerPolicy="no-referrer-when-downgrade" src={`https://www.google.com/maps?q=${encodeURIComponent(MAP_Q)}&output=embed`} />
+              <div className="find-map-card">
+                <div><b>Daweez Pension House</b><small>San Agustin Sur · Open 24 hours</small></div>
+                <a href={`https://www.google.com/maps/search/${encodeURIComponent(MAP_Q)}`} target="_blank" rel="noopener">Directions</a>
+              </div>
+            </div>
+            <div className="find-card-list">
+              <div className="find-row">
+                <div className="find-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></svg></div>
+                <div className="find-val"><small>Address</small><b>{PLACE}</b></div>
+                <Copy text={PLACE} />
+              </div>
+              <div className="find-row">
+                <div className="find-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z" /></svg></div>
+                <div className="find-val"><small>Phone</small><a className="num" href={`tel:${PHONE.replace(/\D/g, '')}`}>{PHONE}</a></div>
+                <Copy text={PHONE} />
+              </div>
+              <div className="find-row">
+                <div className="find-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" /><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" /></svg></div>
+                <div className="find-val"><small>Email</small><a href={`mailto:${EMAIL}`}>{EMAIL}</a></div>
+                <Copy text={EMAIL} />
+              </div>
+              <div className="find-row">
+                <div className="find-ic">{MSG_IC}</div>
+                <div className="find-val"><small>Messenger</small><b>Daweez Pension House</b></div>
+                <a className="msg-pill" href={MESSENGER} target="_blank" rel="noopener">{MSG_IC}Message us</a>
+              </div>
+            </div>
+          </div>
         </div>
-        <dl>
-          <div><div className="eyebrow">Find us</div><h2>Come over</h2></div>
-          <div><dt>Address</dt><dd>{PLACE} <Copy text={PLACE} /></dd></div>
-          <div><dt>Phone</dt><dd><a className="num" href={`tel:${PHONE.replace(/\D/g, '')}`}>{PHONE}</a> <Copy text={PHONE} /></dd></div>
-          <div><dt>Email</dt><dd><a href={`mailto:${EMAIL}`}>{EMAIL}</a> <Copy text={EMAIL} /></dd></div>
-          <div><dt>Messenger</dt><dd>Daweez Pension House <a className="msg" href={MESSENGER} target="_blank" rel="noopener">Message us</a></dd></div>
-        </dl>
-      </div></section>
+      </section>
+
+      <section className="a-sec a-sec-tight">
+        <div className="wrap">
+          <div className="closing-band">
+            <div>
+              <h2>Ready when you are</h2>
+              <p>Pick your dates, short-stay hours, or event venue on our Reserve page.</p>
+            </div>
+            <div className="closing-acts">
+              <button type="button" className="btn-dark" onClick={e => openBook('rooms', e)}>Book overnight</button>
+              {short.length > 0 && <button type="button" className="btn-line" onClick={e => openBook('short', e)}>Short stay</button>}
+              {(vh || gazebo || garden) && <button type="button" className="btn-line" onClick={e => openBook('venues', e)}>Check venues</button>}
+            </div>
+          </div>
+        </div>
+      </section>
 
       <footer><div className="wrap"><a className="brand" href="#top"><img src={logo} alt="" />Daweez Pension House</a><span>Open 24 hours. {TOWN}.</span></div>
       </footer>
+
+      <div className={'mob-bar' + (showMobBar ? ' on' : '')}>
+        <button type="button" className="pri" onClick={e => openBook('rooms', e)}>Book overnight</button>
+        {short.length > 0 && <button type="button" className="sec" onClick={e => openBook('short', e)}>Short stay</button>}
+      </div>
       </>}
 
       {ask && <RequestSheet ask={ask} checkIn={checkIn} checkOut={checkOut}
