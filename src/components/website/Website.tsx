@@ -603,7 +603,7 @@ function Site() {
           <div className="a-loc"><span>Tandag City, Surigao del Sur</span></div>
           <h1 className="a-h1">
             <span className="a-mask"><span>Where comfort</span></span>
-            <span className="a-mask"><span>feels like home.</span></span>
+            <span className="a-mask a-hv"><span>feels like <span className="a-home">home.<svg viewBox="0 0 200 12" preserveAspectRatio="none" aria-hidden="true"><path d="M3 8 C 50 2, 120 2, 197 7" /></svg></span></span></span>
           </h1>
           <div className="a-hero-sub">
             <div className="a-hero-sub-in">

@@ -511,6 +511,7 @@
     & *, & *::before, & *::after { animation: none !important; transition: none !important }
     & .tick path { stroke-dashoffset: 0 }
     & .ring .fg { stroke-dashoffset: var(--to) }
+    & .a-home path { stroke-dashoffset: 0 }
   }
 
   /* ---- the hero, mock C (Sebastian, 2026-12-01): a kicker, the headline in two weights rising word by word, a gold stroke under "home." ---- */
@@ -814,8 +815,12 @@
   & .a-loc span { display: inline-block; animation: dw-line-up .7s .15s var(--ease) both }
   & .a-h1 { font-size: clamp(44px, 7.6vw, 90px); line-height: .96; font-weight: 800; max-width: 12ch }
   & .a-mask { display: block; overflow: hidden; padding-bottom: .05em; margin-bottom: -.05em }
+  & .a-mask.a-hv { padding-bottom: .24em; margin-bottom: -.24em }
   & .a-mask > span { display: inline-block; animation: dw-line-up .85s var(--ease) both }
   & .a-mask:nth-child(2) > span { animation-delay: .12s }
+  & .a-home { position: relative; color: var(--gold) }
+  & .a-home svg { position: absolute; left: -2%; width: 104%; bottom: -.14em; height: .24em; overflow: visible }
+  & .a-home path { fill: none; stroke: var(--gold); stroke-width: 5; stroke-linecap: round; stroke-dasharray: 240; stroke-dashoffset: 240; animation: dw-draw .9s .7s var(--ease) forwards }
   & .a-hero-sub { margin-top: 22px; overflow: hidden }
   & .a-hero-sub-in { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; animation: dw-line-up .8s .28s var(--ease) both }
 
