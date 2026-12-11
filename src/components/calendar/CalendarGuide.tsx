@@ -1,5 +1,5 @@
 import React from 'react'
-import { Bell, Building2, Coffee, House, LogIn, LogOut } from 'lucide-react'
+import { Bell, Building2, Clock, Coffee, House, LogIn, LogOut } from 'lucide-react'
 import { AskCup } from './BreakfastParts'
 import { ChannelMark } from './ChannelMark'
 import { RequestMark } from './RequestBell'
@@ -35,7 +35,7 @@ export function CalendarGuide() {
             <Row sign={<Pill className="bg-emerald-50 border-emerald-600" />}>Occupied: today is in its dates</Row>
             <Row sign={<Pill className="bg-ink-100 border-ink-200" />}>Its dates are over, or the check-out is noted</Row>
             <Row sign={<span className="inline-flex w-7 flex-col items-center rounded border border-emerald-600 bg-emerald-50 leading-3"><span className="font-display text-[10px] font-bold">JR</span><span className="text-[9px] font-semibold text-muted">1:05</span></span>}>Short stay: from the time on its bill to when it leaves, out at 1:05</Row>
-            <Row sign={<span className="text-[11px] font-bold text-gold-800">time?</span>}>A short stay with no check-in time yet: type it on the bill</Row>
+            <Row sign={<span className="inline-flex items-center justify-center gap-0.5 rounded-full bg-gold-400 px-1 h-4 font-display text-[9.5px] font-extrabold leading-none text-ink-900 shadow-[0_0_0_1.5px_#B89251]"><Clock className="w-2.5 h-2.5 shrink-0" strokeWidth={2.8} />?</span>}>A short stay with no check-in time yet: set it on the bill</Row>
             <Row sign={<Pill className="bg-emerald-50 border-emerald-600 text-white"><span className="inline-flex h-3 w-3 items-center justify-center rounded-full bg-emerald-600 font-display text-[9px] font-extrabold leading-none">?</span></Pill>}>Arrived today: check-in not noted yet</Row>
             <Row sign={<Pill className="bg-ink-100 border-ink-200 text-white"><span className="inline-flex h-3 w-3 items-center justify-center rounded-full bg-ink-900 font-display text-[9px] font-extrabold leading-none">?</span></Pill>}>Left today: check-out not noted yet</Row>
             <Row sign={<span className="text-[11px] font-bold text-gold-800">Time's up</span>}>A short stay's hours are over: a bell drops in at the top until you answer it</Row>
@@ -52,7 +52,8 @@ export function CalendarGuide() {
             <Row sign={<span className="text-[11px] font-bold text-danger-600">Cancelled</span>}>Gone from Booking.com: tap it to cancel the bill</Row>
             <Row sign={<span className="inline-flex h-6 items-center gap-1 rounded-full bg-ink-900 px-1.5 text-[11px] font-bold text-white"><Bell className="w-3 h-3" />1</span>}>The booking sites need something. Red when it is urgent</Row>
             <Row sign={<Pill className="border-[1.5px] border-dashed border-gold-600 bg-gold-100" />}>A guest asking for these dates on Messenger, WhatsApp or the website. Tap it to book or turn it down</Row>
-            <Row sign={<span className="inline-flex h-6 items-center gap-1 rounded-full bg-gold-400 px-1.5 text-[11px] font-bold text-ink-900"><Bell className="w-3 h-3" />1</span>}>Guests asking for a room</Row>
+            <Row sign={<Pill className="border-[1.5px] border-dashed border-gold-600 bg-gold-100"><ChannelMark channel="airbnb" /></Pill>}>A guest asking on Airbnb. Tap it to read what they wrote and reply on Airbnb</Row>
+            <Row sign={<span className="inline-flex h-6 items-center gap-1 rounded-full bg-gold-400 px-1.5 text-[11px] font-bold text-ink-900"><Bell className="w-3 h-3" />1</span>}>Guests asking for a room (website and Messenger requests pop up right away)</Row>
             <Row sign={<span className="font-display text-[13px] font-bold text-blue-700">AB</span>}>Blue initials: no deposit</Row>
             <Row sign={<span className="font-display font-bold"><span className="text-danger-600">₱</span> <span className="text-emerald-700">₱</span></span>}>Red to pay, green paid · hover for how much</Row>
           </Section>

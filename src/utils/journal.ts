@@ -79,7 +79,7 @@ export function buildJournal({ month, bookings, rooms, venues, food }: {
 
   const bills: JournalBill[] = []
   for (const [key, list] of groups) {
-    const all = [...list].sort((a, b) => (a.invoice_number || '').localeCompare(b.invoice_number || ''))
+    const all = [...list].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || (a.invoice_number || '').localeCompare(b.invoice_number || '') || a.id.localeCompare(b.id))
     const booked = all.map(b => b.created_at ? dateToString(new Date(b.created_at)) : b.check_in).sort()[0]
     if (!booked || booked.slice(0, 7) !== month) continue
     // a room cancelled off a bill is no longer on it; a bill cancelled whole keeps its rooms, struck through

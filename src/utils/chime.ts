@@ -1,5 +1,13 @@
 let audio: AudioContext | null = null
 
+/** Wakes the audio context on the first touch/keydown so incoming requests can chime. */
+export function wakeChime(): void {
+  try {
+    audio = audio || new AudioContext()
+    if (audio.state === 'suspended') void audio.resume()
+  } catch { /* no sound on this device: the screen still says it */ }
+}
+
 /** A soft two-note chime, so a desk that is away from the screen hears that something needs them. */
 export function chime() {
   try {

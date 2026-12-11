@@ -109,7 +109,7 @@ export function BillsReceipts() {
     }
     const out: Bill[] = []
     for (const [key, list] of groups) {
-      const rows = [...list].sort((a, b) => (a.invoice_number || '').localeCompare(b.invoice_number || ''))
+      const rows = [...list].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || (a.invoice_number || '').localeCompare(b.invoice_number || '') || a.id.localeCompare(b.id))
       const first = rows[0]
       const bill = asBill(first, allBookings)
       const paid = rows.reduce((t, b) => t + Number(b.downpayment_paid || 0), 0)

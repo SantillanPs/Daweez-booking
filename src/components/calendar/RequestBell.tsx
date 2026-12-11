@@ -1,14 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Bell, Eye, EyeOff, Globe } from 'lucide-react'
-import { BookingRequest, unitsOf } from '../../utils/bookingRequests'
-import { chime } from '../../utils/chime'
-import { shortDay } from '../../utils/helpers'
+import { BookingRequest, isCashInPerson, unitsOf } from '../../utils/bookingRequests'
+import { dateToString, shortDay } from '../../utils/helpers'
 import { markSeen } from '../../utils/newMarks'
 import { NewTag } from '../NewMark'
+import { ChannelMark } from './ChannelMark'
 
 /** Where a request came from: a blue bubble for Messenger, a green one for WhatsApp, a globe for the website. */
 export function RequestMark({ source, big = false }: { source: BookingRequest['source']; big?: boolean }) {
   const box = big ? 'w-[22px] h-[22px]' : 'w-4 h-4'
+  if (source === 'airbnb') return <ChannelMark channel="airbnb" />
   if (source === 'website') return <Globe aria-label="Website" className={'shrink-0 text-gold-800 ' + box} strokeWidth={2.2} />
   if (source === 'messenger') return (
     <svg aria-label="Messenger" viewBox="0 0 24 24" className={'shrink-0 ' + box}>
@@ -26,9 +27,10 @@ export function RequestMark({ source, big = false }: { source: BookingRequest['s
 }
 
 /**
- * **Guests asking for a room** (the mock, Sebastian, 2026-11-12: "B · Ghost pill"). A gold bell beside
- * the booking sites' black one, only there while a request waits; it rings when one lands. One request
- * opens straight away; several open a list. Each also shows on the calendar as a dashed gold pill.
+ * **Guests asking for a room** (the mock, Sebastian, 2026-11-12: "B · Ghost pill"). Website and Messenger
+ * bookings pop up right away across the app (`BookingRequestsHost`); this gold bell keeps Airbnb
+ * inquiries, confirmed-only requests, and requests the desk closed for later. One request opens
+ * straight away; several open a list. Each also shows on the calendar as a dashed gold pill.
  */
 //
 // **A request holds no date** (Sebastian, 2026-11-15: a pending reservation "should still be considered unoccupied").
@@ -53,7 +55,6 @@ export function RequestBell({ requests, taken, hidden, onHide, unitName, onOpen 
     setWas(n)
     if (n > was) setRing(r => r + 1)
   }
-  useEffect(() => { if (ring) chime() }, [ring])
 
   if (n === 0) return null
   const tap = () => { markSeen('booking-requests'); if (n > 1) setOpen(o => !o); else onOpen(requests[0]) }
@@ -87,8 +88,15 @@ export function RequestBell({ requests, taken, hidden, onHide, unitName, onOpen 
                 className="w-full min-h-11 flex items-center gap-2 rounded-lg px-2 text-left text-[13px] hover:bg-softbg active:scale-[0.98] transition-[background-color,transform] cursor-pointer">
                 <RequestMark source={r.source} />
                 <b className="font-semibold text-main">{unitsOf(r).map(unitName).join(' + ')}</b>
-                <span className="text-muted">{shortDay(r.check_in)} → {shortDay(r.check_out)}</span>
-                {taken.has(r.id) && <span className="rounded-full bg-danger-50 px-1.5 text-[11px] font-bold text-danger-600">Taken</span>}
+                <span className="text-muted">{r.stay_hours ? `${shortDay(r.check_in)} · ${r.stay_hours}h` : `${shortDay(r.check_in)} → ${shortDay(r.check_out)}`}</span>
+                {taken.has(r.id) ? (
+                  <span className="rounded-full bg-danger-50 px-1.5 text-[11px] font-bold text-danger-600">Taken</span>
+                ) : isCashInPerson(r) ? (() => {
+                  const today = dateToString(new Date())
+                  if (r.pay_on === today) return <span className="rounded-full bg-gold-100 px-1.5 text-[11px] font-bold text-gold-800">Pay today</span>
+                  if (r.pay_on! < today) return <span className="rounded-full bg-danger-50 px-1.5 text-[11px] font-bold text-danger-600">Overdue</span>
+                  return <span className="text-[11px] font-semibold text-muted">Pay {shortDay(r.pay_on!)}</span>
+                })() : null}
                 <span className="ml-auto pl-3 max-w-[40%] truncate text-[12px] font-bold text-gold-800">{r.guest_name.split(' ')[0]}</span>
               </button>
             </li>

@@ -11,4 +11,15 @@ assert.equal(billNumber([b('GRF-2026-09-0001', '2026-09-05T02:00:00Z'), b('GRF-2
 assert.equal(billNumber([b('202610-9-4', '2026-10-20T02:00:00Z')], oct), '202610-10-5')
 // Last year's do not count.
 assert.equal(billNumber([b('202512-50-7', '2025-12-30T02:00:00Z')], oct), '202610-1-1')
+// Multi-room group booking shares one bill number and counts as one booking.
+assert.equal(billNumber([
+  b('202610-1-1', '2026-10-05T02:00:00Z'),
+  b('202610-1-1', '2026-10-05T02:00:01Z'),
+  b('202610-1-1', '2026-10-05T02:00:02Z'),
+], oct), '202610-2-2')
+// A room added in October to a September group booking does not count as an October booking.
+assert.equal(billNumber([
+  b('202609-5-2', '2026-09-28T02:00:00Z'),
+  b('202609-5-2', '2026-10-02T02:00:00Z'),
+], oct), '202610-6-1')
 console.log('ok')

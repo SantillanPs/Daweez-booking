@@ -78,8 +78,9 @@ export function CalendarSearch({ allBookings, rooms, venues, onBooking, onBill, 
       .filter(list => list.some(b => (who(b) + ' ' + b.guest_name + ' ' + unit(b)).toLowerCase().includes(q)))
       .map(list => list[0])
       .sort((a, b) => Number(a.status === 'cancelled') - Number(b.status === 'cancelled') || near(a) - near(b))
-    const bills = allBookings
-      .filter(b => b.status !== 'blocked' && b.invoice_number?.toLowerCase().includes(q))
+    const bills = index.groups
+      .filter(list => list.some(b => b.invoice_number?.toLowerCase().includes(q)))
+      .map(list => list[0])
       .sort((a, b) => near(a) - near(b))
     const receipts = index.receipts
       .filter(([no]) => no.toLowerCase().includes(q))

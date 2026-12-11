@@ -865,8 +865,25 @@ button:hover > .bw-door { transform: translateX(3px) rotate(-8deg); }
 @keyframes rq-stamp { 0% { opacity: 0; transform: rotate(-24deg) scale(2.2); } 55% { opacity: 1; transform: rotate(-14deg) scale(0.92); } 100% { opacity: 1; transform: rotate(-14deg) scale(1); } }
 @media (prefers-reduced-motion: reduce) { .rq-slot.pop, .rq-stamp { animation: none; } .rq-stamp { transform: rotate(-14deg); } }
 
+/* Hold-to-confirm online payment in RequestPanel (2026-12-08, option D): emerald fill sweeps across while held. */
+.rq-hold-fill { transform: scaleX(0); transform-origin: left; transition: transform 150ms ease-out; }
+.rq-hold-btn[data-holding="true"] .rq-hold-fill { transform: scaleX(1); transition: transform 750ms linear; }
+@media (prefers-reduced-motion: reduce) {
+  .rq-hold-fill, .rq-hold-btn[data-holding="true"] .rq-hold-fill { transition-duration: 0ms; }
+}
+
 /* A short stay's check-in time still to type: the box glows gold a few times (option C of the
    "Short stay start time" mock, 2026-12-02), then keeps its dashed gold line. */
 @keyframes bill-ask { 0%, 100% { background-color: transparent; } 50% { background-color: rgb(245 234 209); } }
 .bill-ask { animation: bill-ask 1.6s ease-in-out 3; }
 @media (prefers-reduced-motion: reduce) { .bill-ask { animation: none; } }
+
+/* A short-stay pill whose check-in time is not set yet: a gentle breathing gold ring so it stands out on the grid. */
+@keyframes pill-ask-time {
+  0%, 100% { box-shadow: inset 0 0 0 1.5px #B89251, 0 0 0 0 rgba(208, 171, 96, 0); }
+  50% { box-shadow: inset 0 0 0 1.5px #B89251, 0 0 0 2.5px rgba(208, 171, 96, 0.45); }
+}
+.pill-ask-time { animation: pill-ask-time 2.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .pill-ask-time { animation: none; box-shadow: inset 0 0 0 1.5px #B89251; }
+}

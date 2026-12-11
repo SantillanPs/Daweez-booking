@@ -2,7 +2,7 @@ import React, { useState, useMemo, useCallback, useRef, useEffect } from 'react'
 import { useDashboardData } from './DashboardContext'
 import { Booking, PaymentRecord } from '../types/booking'
 import { isRoomAvailable, isVenueRangeAvailable, EXCLUSIVE_ID } from '../utils/availability'
-import { dateToString, normalizeVenueId, parseDay, shortDay, pesoWhole } from '../utils/helpers'
+import { dateToString, normalizeVenueId, parseDay, shortDay } from '../utils/helpers'
 import { breakfastOn, isConfirmed, wantsBreakfastToday, withBreakfastTime, saveBreakfastChoices, breakfastAskOpen, BREAKFAST_ASK_UNTIL } from '../utils/breakfastChoice'
 import { useQueryClient } from '@tanstack/react-query'
 import { SourceContext, sourcesOf, useRequestSources } from '../utils/bookingSource'
@@ -25,16 +25,15 @@ import { showToast } from '../utils/toast'
 import { OPEN_END, isOpenEnded } from '../utils/openBlock'
 import { groupOf } from '../utils/bookingGroup'
 import { shortStayOut, shortStayTimeUp } from '../utils/shortStay'
-import { payOnBill, resettleWith } from '../utils/billPayment'
-import { freshReceiptNumber } from '../utils/receiptNumber'
+import { resettleWith } from '../utils/billPayment'
 import { ShortStayAlerts } from './calendar/ShortStayAlerts'
 import { ChannelBell } from './calendar/ChannelBell'
 import { SoldTwicePanel } from './calendar/SoldTwicePanel'
 import { useChannelAlerts } from '../hooks/useChannelAlerts'
-import { BookingRequest, closeBookingRequest, confirmRequestPayment, reopenBookingRequest, unitsOf, useBookingRequests } from '../utils/bookingRequests'
+import { unitsOf } from '../utils/bookingRequests'
 import { RequestBell } from './calendar/RequestBell'
 import { ChatBotSwitch } from './calendar/ChatBotSwitch'
-import { RequestPanel } from './calendar/RequestPanel'
+import { useBookingRequestsContext } from './calendar/bookingRequestsContext'
 import { ChannelAlert, closeChannelAlert, needsDetails } from '../utils/channelStay'
 import { bookingHalves, clashIn, dayHalf } from '../utils/halfDays'
 
@@ -99,13 +98,7 @@ export function CalendarTab() {
 
   // The desk is mid-task (a panel or form open): the update check is told, so it never
   // reloads under a panel (`appUpdate.ts`).
-  // Guests asking for a room (Messenger, WhatsApp, the website): the gold bell, the ghost pills and their card.
-  const [askOpen, setAskOpen] = useState<BookingRequest | null>(null)
-  // The request whose new bill is open: booked, it is closed with the booking it became.
-  const [bookingAsk, setBookingAsk] = useState<BookingRequest | null>(null)
-  /** "Confirm & book": the request's bill saves itself unseen and only the booking panel opens. */
-  const [bookNow, setBookNow] = useState(false)
-  const deskBusy = showManualForm || showLogOld || !!selectedExtendBooking || !!blockTarget || !!billOf || !!askOpen
+  const deskBusy = showManualForm || showLogOld || !!selectedExtendBooking || !!blockTarget || !!billOf
   React.useEffect(() => {
     setDeskBusy(deskBusy)
     return () => setDeskBusy(false)
@@ -118,8 +111,9 @@ export function CalendarTab() {
   const bookingsRef = useRef(bookings)
   const roomsRef = useRef(rooms)
   const venuesRef = useRef(venues)
+  const showManualFormRef = useRef(showManualForm)
   React.useEffect(() => {
-    timelineSelectionRef.current = timelineSelection; groupSelectionRef.current = groupSelection; bookingsRef.current = bookings; roomsRef.current = rooms; venuesRef.current = venues
+    timelineSelectionRef.current = timelineSelection; groupSelectionRef.current = groupSelection; bookingsRef.current = bookings; roomsRef.current = rooms; venuesRef.current = venues; showManualFormRef.current = showManualForm
   })
 
   // A booking opened from the History or from a bill in Cash Flow lands here: the calendar moves to the
@@ -535,74 +529,32 @@ export function CalendarTab() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [placedId, bookings])
 
-  const asks = useBookingRequests()
+  const { requests: askRequests, openRequest, onBookedRef } = useBookingRequestsContext()
+  useEffect(() => {
+    onBookedRef.current = (first, openBill) => {
+      if (showManualFormRef.current) return
+      setSelectedExtendBooking(first)
+      if (openBill) setBillOf(first)
+    }
+    return () => { onBookedRef.current = null }
+  }, [onBookedRef])
   // The requests' ghost pills, shown or not, kept on this device (a per-desk view, like a filter).
   const [hideAsks, setHideAsks] = useState(() => { try { return localStorage.getItem('daweez_hide_requests') === '1' } catch { return false } })
   const hideRequests = (hide: boolean) => {
     setHideAsks(hide)
     try { localStorage.setItem('daweez_hide_requests', hide ? '1' : '0') } catch { /* private window: this visit only */ }
   }
-  const askTaken = useMemo(() => new Set(asks.requests.filter(r => unitsOf(r).some(u => rooms.some(x => x.id === u)
-    ? !isRoomAvailable(u, r.check_in, r.check_out, bookings)
-    : !isVenueRangeAvailable(u, r.check_in, r.check_out, bookings))).map(r => r.id)), [asks.requests, rooms, bookings])
+  const askTaken = useMemo(() => new Set(askRequests.filter(r => {
+    const sh = Number(r.stay_hours || 0)
+    const st = r.stay_start ? r.stay_start.slice(0, 5) : undefined
+    const facts = sh ? { stay_hours: sh, stay_half: (st && st >= '12:00' ? 1 : 0) as 0 | 1, stay_start: st } : undefined
+    return unitsOf(r).some(u => rooms.some(x => x.id === u)
+      ? !isRoomAvailable(u, r.check_in, r.check_out, bookings, undefined, facts)
+      : !isVenueRangeAvailable(u, r.check_in, r.check_out, bookings))
+  }).map(r => r.id)), [askRequests, rooms, bookings])
   const unitName = (id: string) => {
     const room = rooms.find(r => r.id === id)
     return room ? 'Room ' + room.room_number : venues.find(v => v.id === id)?.name || 'Room'
-  }
-  // Booking a request is the usual new bill, its room, dates, name and number already written in.
-  const bookRequest = (r: BookingRequest, now = false) => {
-    setAskOpen(null)
-    setBookingAsk(r)
-    setBookNow(now)
-    // every room of the request on the one bill (a website request can hold several, 2026-11-26)
-    setFormSelections(Object.fromEntries(unitsOf(r).map(u => [u, { checkIn: r.check_in, checkOut: r.check_out, type: rooms.some(x => x.id === u) ? 'room' : 'venue' } as UnitSel])))
-    setFormStayHours(null)
-    setShowManualForm(true)
-  }
-  // **Confirmed onto the booking the desk already made** (Sebastian, 2026-11-27): the first website guest called and was
-  // booked by hand, so the request becomes that booking (the guest's page turns to "You're booked") and its payment goes
-  // on that bill, unless the desk had typed it in already. Nothing new is booked.
-  const confirmOnto = (r: BookingRequest, booking: Booking, addMoney: boolean) => {
-    setAskOpen(null)
-    asks.answered(r.id)
-    void (async () => {
-      try {
-        await closeBookingRequest(r.id, 'booked', booking.id)
-        void requestSources.refetch()
-      } catch { asks.refresh(); showToast('Could not save that. Please try again.', 'error'); return }
-      if (!addMoney || !r.pay_amount) { showToast('Confirmed · ' + r.guest_name, 'success'); return }
-      try {
-        const rows = groupOf(booking, bookings)
-        const number = await freshReceiptNumber(rows[0], allBookings)
-        const paid = payOnBill(rows, {
-          amount: r.pay_amount, method: r.pay_method || 'GCash', reference: r.pay_reference || '', paidAt: r.created_at, number,
-          purpose: r.quoted_total && r.pay_amount >= r.quoted_total ? 'Full payment' : 'Deposit',
-        })
-        for (const b of paid) await updateBooking(b)
-        showToast('Confirmed · ' + pesoWhole(r.pay_amount) + ' on the bill', 'success')
-      } catch {
-        showToast('Confirmed, but the payment is not on the bill yet. Write it on the bill.', 'error')
-      }
-    })()
-  }
-  // "Confirm only": the money was found, the guest is told; the request stays in the bell until it is booked.
-  const confirmOnly = (r: BookingRequest) => {
-    setAskOpen(null)
-    confirmRequestPayment(r.id).then(
-      () => { asks.refresh(); showToast('Payment confirmed · ' + r.guest_name, 'success') },
-      () => showToast('Could not save that. Please try again.', 'error'),
-    )
-  }
-  const declineRequest = (r: BookingRequest, note: string) => {
-    setAskOpen(null)
-    asks.answered(r.id)
-    closeBookingRequest(r.id, 'declined', undefined, note).then(
-      () => showToast('Turned down · ' + r.guest_name, 'success', {
-        label: 'Undo',
-        run: () => { reopenBookingRequest(r.id).then(asks.refresh, () => showToast('Could not undo that. Please try again.', 'error')) },
-      }),
-      () => { asks.refresh(); showToast('Could not save that. Please try again.', 'error') },
-    )
   }
 
   const clearSelection = useCallback(() => { setTimelineSelection(null); setGroupSelection(null) }, [])
@@ -612,7 +564,7 @@ export function CalendarTab() {
   const fmtBlockDate = shortDay
 
   const closeManualForm = () => {
-    setShowManualForm(false); setFormSelections({}); setFormStayHours(null); setBookingAsk(null); setBookNow(false)
+    setShowManualForm(false); setFormSelections({}); setFormStayHours(null)
     // Once the billing statement of an edit is closed, the booking opens again
     // in the quick view (card k134). A new booking does not ask for this.
     const created = takeFocusedBooking()
@@ -641,7 +593,7 @@ export function CalendarTab() {
             onBooking={openFound} onBill={b => { openFound(b); setBillOf(b) }} onReceipt={(booking, record, covered) => setFoundReceipt({ booking, record, covered })} />
           <TodayStrip />
           <ChannelBell stays={namesNeeded} alerts={channel.alerts} unitName={unitName} onStay={openFound} onAlert={openChannelAlert} />
-          <RequestBell requests={asks.requests} taken={askTaken} hidden={hideAsks} onHide={hideRequests} unitName={unitName} onOpen={setAskOpen} />
+          <RequestBell requests={askRequests} taken={askTaken} hidden={hideAsks} onHide={hideRequests} unitName={unitName} onOpen={openRequest} />
           <ChatBotSwitch />
         </CalendarToolbar>
         <SourceContext.Provider value={sources}>
@@ -669,8 +621,8 @@ export function CalendarTab() {
           timeUp={timeUp}
           channelAlerts={channel.alerts}
           onSoldTwice={setSoldTwice}
-          requests={hideAsks ? undefined : asks.requests}
-          onRequest={setAskOpen}
+          requests={hideAsks ? undefined : askRequests}
+          onRequest={openRequest}
         />
         </SourceContext.Provider>
       </div>
@@ -678,12 +630,6 @@ export function CalendarTab() {
       {soldTwice && (
         <SoldTwicePanel alert={soldTwice} rooms={rooms} bookings={bookings} unitName={unitName} onClose={() => setSoldTwice(null)}
           onAnswered={channel.answered} onFailed={channel.refresh} onPlaced={setPlacedId} />
-      )}
-
-      {askOpen && (
-        <RequestPanel request={askOpen} rooms={rooms} venues={venues} bookings={bookings}
-          onClose={() => setAskOpen(null)} onBook={r => bookRequest(r)} onBookNow={r => bookRequest(r, true)}
-          onConfirmOnto={confirmOnto} onConfirmOnly={confirmOnly} onDecline={declineRequest} />
       )}
 
       <ShortStayAlerts due={timeUpDue} rooms={rooms} venues={venues} onOut={timeUpOut} onMore={timeUpMore} />
@@ -749,7 +695,7 @@ export function CalendarTab() {
       {showManualForm && (
         <React.Suspense fallback={null}>
           <NewBookingBill
-            key={Object.keys(formSelections).join(',') + (formStayHours ? '-h' + formStayHours : '') + (bookingAsk ? '-r' + bookingAsk.id : '')}
+            key={Object.keys(formSelections).join(',') + (formStayHours ? '-h' + formStayHours : '')}
             rooms={rooms}
             venues={venues}
             bookings={bookings}
@@ -761,39 +707,11 @@ export function CalendarTab() {
             initialSelections={formSelections}
             initialStayHours={formStayHours ?? undefined}
             initialStayHalf={formStayHalf}
-            initialGuest={bookingAsk ? { name: bookingAsk.guest_name, phone: bookingAsk.phone, companions: bookingAsk.companions } : undefined}
-            autoBook={!!bookingAsk && bookNow}
             // Booked: the panel opens with its one bill over it, ready for the money.
             onBooked={rows => {
-              // A request booked: it leaves the bell and the calendar, and remembers the booking it became.
-              const ask = bookingAsk
-              if (ask) {
-                asks.answered(ask.id)
-                closeBookingRequest(ask.id, 'booked', rows[0].id).then(() => requestSources.refetch(), asks.refresh)
-              }
               closeManualForm()
-              // Booked at once: the panel opens, the bill does not (the guest's details were all there).
-              const now = bookNow
-              if (now) showToast('Booked · ' + (ask?.guest_name || rows[0].guest_name), 'success')
-              const open = (list: Booking[]) => { const first = list.find(b => b.id === rows[0].id) || rows[0]; setSelectedExtendBooking(first); if (!now) setBillOf(first) }
-              if (!ask?.pay_amount) { open(rows); return }
-              // **A website guest paid before asking** (Sebastian, 2026-11-17): the desk found it in the app and
-              // pressed "It came in", so the payment goes on the new bill, dated when the guest sent it.
-              const amount = ask.pay_amount
-              void (async () => {
-                try {
-                  const number = await freshReceiptNumber(rows[0], allBookings)
-                  const paid = payOnBill(rows, {
-                    amount, method: ask.pay_method || 'GCash', reference: ask.pay_reference || '', paidAt: ask.created_at, number,
-                    purpose: ask.quoted_total && amount >= ask.quoted_total ? 'Full payment' : 'Deposit',
-                  })
-                  for (const b of paid) await updateBooking(b)
-                  open(paid)
-                } catch {
-                  showToast('Booked, but the payment is not on the bill yet. Write it on the bill.', 'error')
-                  open(rows)
-                }
-              })()
+              setSelectedExtendBooking(rows[0])
+              setBillOf(rows[0])
             }}
             onClose={closeManualForm}
           />

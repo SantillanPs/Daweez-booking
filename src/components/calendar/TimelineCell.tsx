@@ -1,5 +1,5 @@
 import React from 'react'
-import { Building2, LogIn, LogOut } from 'lucide-react'
+import { Building2, Clock, LogIn, LogOut } from 'lucide-react'
 import { dateToString } from '../../utils/helpers'
 import { Booking } from '../../types/booking'
 import { doorDay, doorTime, minutesLabel } from '../../utils/doorTimes'
@@ -107,7 +107,7 @@ function MoneyWords({ text, className }: { text: string; className: string }) {
  * **It grows up out of the pill** (animation A in the mock): the card scales from the
  * pill's edge, its parts arrive in turn, the nights fill left to right, the bar runs out.
  */
-function HoverCard({ booking, bill, pillName, agencyName, isBlock, openEnded, money, freeAt, due, inHotel, left, below }: {
+function HoverCard({ booking, bill, pillName, agencyName, isBlock, openEnded, money, freeAt, askTime, due, inHotel, left, below }: {
   booking: Booking
   /** Its bill's money (`asBill`): what the paid bar fills from. */
   bill: Booking
@@ -117,6 +117,7 @@ function HoverCard({ booking, bill, pillName, agencyName, isBlock, openEnded, mo
   openEnded: boolean
   money: { text: string; className: string }
   freeAt: Date | null
+  askTime: boolean
   due?: 'in' | 'out' | null
   inHotel: boolean
   left: boolean
@@ -157,6 +158,12 @@ function HoverCard({ booking, bill, pillName, agencyName, isBlock, openEnded, mo
           <div className={'flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-bold ' + (due === 'in' ? 'bg-emerald-50 text-emerald-700' : 'bg-ink-100 text-main')}>
             {due === 'in' ? <LogIn className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> : <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
             {due === 'in' ? 'Arrives today, from 2 PM' : 'Leaves today, by 12 PM'}
+          </div>
+        )}
+        {askTime && (
+          <div className="flex items-center gap-1.5 rounded-lg bg-gold-100 px-2.5 py-1.5 text-[12px] font-bold text-gold-800">
+            <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            Check-in time not set yet
           </div>
         )}
         <div className="grid gap-1.5">
@@ -215,6 +222,17 @@ function AskDoor({ k, className }: { k: 'in' | 'out'; className: string }) {
     <span className={'ask-mark inline-flex h-3.5 w-3.5 items-center justify-center rounded-full text-white font-display text-[10px] font-extrabold leading-none ' + (k === 'in' ? 'bg-emerald-600 ' : 'bg-ink-900 ') + className}
       aria-label={k === 'in' ? 'Check-in not noted yet' : 'Check-out not noted yet'}>
       ?
+    </span>
+  )
+}
+
+/** A short stay with no check-in time set yet: a gold clock-with-? badge that nudges
+ *  gently like `AskDoor`, replacing the plain "time?" text (2026-12-07). */
+function AskTime({ className = '' }: { className?: string }) {
+  return (
+    <span aria-label="Check-in time needed"
+      className={'ask-mark inline-flex items-center justify-center gap-0.5 px-1 h-[15px] rounded-full bg-gold-400 text-ink-900 font-display text-[9.5px] font-extrabold leading-none ' + className}>
+      <Clock className="w-2.5 h-2.5 shrink-0" strokeWidth={2.8} aria-hidden="true" />?
     </span>
   )
 }
@@ -355,7 +373,8 @@ export const TimelineCell = React.memo(
               (gone ? 'bg-ink-100 text-ink-500 border-ink-200' : getBookingStyle(booking)) +
               // THE EXCLUSIVE'S PILL IS THE TOP OF ITS ROOF (fade mock B, Sebastian, 2026-11-07):
               // no bottom edge and no lift, so its colour runs on down into the stripes (`ExclusiveRoof`).
-              (isExclusive(booking) ? ' !rounded-b-none !border-b-0 hover:!translate-y-0 hover:!shadow-none' : '')}
+              (isExclusive(booking) ? ' !rounded-b-none !border-b-0 hover:!translate-y-0 hover:!shadow-none' : '') +
+              (askTime ? ' pill-ask-time' : '')}
           >
             {/* THE GREEN OF A GUEST WHO IS IN. It is a wash inside the pill, not the pill's
                 own colour, so checking in is seen: it crosses from the left. Checking out
@@ -383,7 +402,7 @@ export const TimelineCell = React.memo(
                   initials, without AM/PM to fit; its hours until the check-in is noted. */}
               {!!booking.stay_hours && (
                 <span className={'relative text-[12px] font-semibold leading-4 tabular-nums ' + (timeUp ? 'text-gold-800' : 'text-muted')}>
-                  {freeAt ? clockLabel(freeAt).replace(/ [AP]M$/, '') : askTime ? <span className="text-gold-800">time?</span> : booking.stay_hours + 'h'}
+                  {freeAt ? clockLabel(freeAt).replace(/ [AP]M$/, '') : askTime ? <AskTime /> : booking.stay_hours + 'h'}
                 </span>
               )}
             </>) : (<>
@@ -409,7 +428,7 @@ export const TimelineCell = React.memo(
               <span className={'relative text-[12px] font-semibold truncate leading-4 ' + money.className}>
                 {timeUp && freeAt
                   ? <span key="up" className="inline-block animate-pop text-gold-800 font-bold">Time's up</span>
-                  : <>{freeAt ? 'Out ' + clockLabel(freeAt) : booking.stay_hours + ' hrs'}{askTime && <span className="text-gold-800"> · time?</span>}{' · ' + money.pill}</>}
+                  : <>{freeAt ? 'Out ' + clockLabel(freeAt) : booking.stay_hours + ' hrs'}{askTime && <> <AskTime className="align-middle -mt-0.5" /></>}{' · ' + money.pill}</>}
               </span>
             ) : (
               <MoneyWords text={money.pill} className={money.className} />
@@ -418,7 +437,7 @@ export const TimelineCell = React.memo(
           </div>
           {showTooltip && (
             <HoverCard booking={booking} bill={bill || booking} pillName={pillName} agencyName={isBlock ? undefined : agencyName} isBlock={isBlock}
-              openEnded={openEnded} money={money} freeAt={freeAt} due={due} inHotel={inHotel} left={left} below={tipBelow} />
+              openEnded={openEnded} money={money} freeAt={freeAt} askTime={askTime} due={due} inHotel={inHotel} left={left} below={tipBelow} />
           )}
         </td>
       )
