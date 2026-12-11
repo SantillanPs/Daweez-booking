@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from './supabaseClient'
 import { Booking, PaymentRecord } from '../types/booking'
 import { groupOf } from './bookingGroup'
@@ -10,7 +10,11 @@ import { onLead } from './bookingBalance'
 
 export interface BookingRequest {
   id: string
-  source: 'whatsapp' | 'messenger' | 'website'
+  source: 'whatsapp' | 'messenger' | 'website' | 'airbnb'
+  /** An Airbnb guest (2026-12-02, read from Airbnb's email by `airbnb-mail`): the conversation to reply in, and
+   *  whether they only asked or asked to book. The desk answers on Airbnb; nothing is booked from here. */
+  channel_thread?: string | null
+  channel_kind?: 'inquiry' | 'request' | null
   /** A room's or a venue's id. */
   room_id: string
   check_in: string
@@ -43,10 +47,47 @@ export interface BookingRequest {
   pay_on?: string | null
   /** "Confirm only" (2026-11-27): the desk found the money; the guest is told, nothing is booked yet. */
   pay_confirmed_at?: string | null
+  /** Short stay & venue online booking: hours, planned start time (HH:MM), package kind, and optional extras. */
+  stay_hours?: number | null
+  stay_start?: string | null
+  venue_type?: string | null
+  extras?: {
+    extraFoamCount?: number
+    extraPillowCount?: number
+    extraBlanketCount?: number
+    extraTowelCount?: number
+    bigTableCount?: number
+    smallTableCount?: number
+    chairCount?: number
+    tentCount?: number
+    mineralWaterCount?: number
+    fullBandAndLights?: boolean
+    stage?: boolean
+    ledWall?: boolean
+  } | null
 }
 
 /** Every room (or the venue) a request asks for, the first one first. */
 export const unitsOf = (r: BookingRequest) => [r.room_id, ...(r.more_rooms || [])]
+
+/** Website and Messenger bookings must be attended to right away rather than waiting in the bell. */
+export const isImmediateRequest = (r: BookingRequest) =>
+  (r.source === 'website' || r.source === 'messenger') && !r.pay_confirmed_at
+
+/** A request where the guest chose to come pay cash at the front desk on a promised day. */
+export const isCashInPerson = (r: BookingRequest) => !r.pay_amount && !!r.pay_on
+
+/**
+ * Which auto-popup stage a request is currently in, or `null` if it does not auto-pop:
+ * - Cash-in-person requests pop up twice: once when booked (`'booked'`), and again on/after
+ *   the day they will pay (`'payday'`).
+ * - Other Website/Messenger requests pop up once (`'immediate'`).
+ */
+export function requestPopupStage(r: BookingRequest, todayIso: string): 'booked' | 'payday' | 'immediate' | null {
+  if (!isImmediateRequest(r)) return null
+  if (isCashInPerson(r)) return todayIso >= r.pay_on! ? 'payday' : 'booked'
+  return 'immediate'
+}
 
 const digitsOf = (v?: string | null) => (v || '').replace(/\D/g, '')
 const firstName = (v: string) => v.trim().toLowerCase().split(/\s+/)[0] || ''
@@ -109,17 +150,42 @@ export async function reopenBookingRequest(id: string): Promise<void> {
  *  `refresh` reads again (a failed answer puts it back). */
 export function useBookingRequests() {
   const [requests, setRequests] = useState<BookingRequest[]>([])
-  const refresh = useCallback(() => { void readBookingRequests().then(setRequests) }, [])
+  const [loaded, setLoaded] = useState(false)
+  const activeRef = useRef(true)
+
+  const refresh = useCallback(() => {
+    void readBookingRequests().then(data => {
+      if (!activeRef.current) return
+      setRequests(data)
+      setLoaded(true)
+    })
+  }, [])
   const answered = useCallback((id: string) => setRequests(list => list.filter(r => r.id !== id)), [])
 
   useEffect(() => {
+    activeRef.current = true
     refresh()
     const channel = supabase
       .channel('booking-requests-' + Math.random().toString(36).slice(2))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'booking_requests' }, refresh)
       .subscribe()
-    return () => { supabase.removeChannel(channel) }
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refresh()
+    }
+    const onOnline = () => refresh()
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('online', onOnline)
+    const fallback = window.setInterval(() => {
+      if (document.visibilityState === 'visible') refresh()
+    }, 60_000)
+    return () => {
+      activeRef.current = false
+      supabase.removeChannel(channel)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('online', onOnline)
+      window.clearInterval(fallback)
+    }
   }, [refresh])
 
-  return { requests, answered, refresh }
+  return { requests, loaded, answered, refresh }
 }

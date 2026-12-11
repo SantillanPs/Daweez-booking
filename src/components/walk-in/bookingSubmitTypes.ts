@@ -102,6 +102,10 @@ export interface BookingSubmitParams {
   formChairs: number
   formEventTable: number
   formEventTent: number
+  formBigTable?: number
+  formSmallTable?: number
+  formMineralWater?: number
+  formEventAddons?: Pick<EventAddons, 'fullBandAndLights' | 'stage' | 'ledWall'>
   formVenueExcessHours: number
   formBlockNotes: string
   /** The bill's discounts, each with its note; none is an empty list. */
