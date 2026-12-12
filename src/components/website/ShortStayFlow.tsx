@@ -143,39 +143,41 @@ export function ShortStayCalendarPopup({
   }
 
   return (
-    <div className="popup-backdrop" onClick={onClose}>
-      <div className="popup-card" role="dialog" aria-modal="true" aria-label="Choose day" onClick={e => e.stopPropagation()}>
-        <div className="popup-head">
-          <h4>Choose day</h4>
-          <button type="button" className="popup-x" aria-label="Close" onClick={onClose}>×</button>
-        </div>
-        <div className="cal-nav">
-          <button type="button" aria-label="Previous month" disabled={!canPrev} onClick={() => stepMonth(-1)}>‹</button>
-          <b>{monthLabel}</b>
-          <button type="button" aria-label="Next month" onClick={() => stepMonth(1)}>›</button>
-        </div>
-        <div className="cal-wdays" aria-hidden="true">
-          <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
-        </div>
-        <div className="cal-days">
-          {Array.from({ length: startDay }, (_, i) => <span key={'s' + i} />)}
-          {Array.from({ length: daysInMonth }, (_, idx) => {
-            const d = idx + 1
-            const iso = `${ym.y}-${String(ym.m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
-            const disabled = iso < minDate
-            return (
-              <button
-                key={iso}
-                type="button"
-                className={'cal-day num' + (iso === minDate ? ' is-today' : '')}
-                aria-pressed={iso === selectedDate}
-                disabled={disabled}
-                onClick={() => onPick(iso)}
-              >
-                {d}
-              </button>
-            )
-          })}
+    <div className="dr-pop-wrap">
+      <div className="popup-backdrop" onClick={onClose}>
+        <div className="popup-card" role="dialog" aria-modal="true" aria-label="Choose day" onClick={e => e.stopPropagation()}>
+          <div className="popup-head">
+            <h4>Choose day</h4>
+            <button type="button" className="popup-x" aria-label="Close" onClick={onClose}>×</button>
+          </div>
+          <div className="cal-nav">
+            <button type="button" aria-label="Previous month" disabled={!canPrev} onClick={() => stepMonth(-1)}>‹</button>
+            <b>{monthLabel}</b>
+            <button type="button" aria-label="Next month" onClick={() => stepMonth(1)}>›</button>
+          </div>
+          <div className="cal-wdays" aria-hidden="true">
+            <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
+          </div>
+          <div className="cal-days">
+            {Array.from({ length: startDay }, (_, i) => <span key={'s' + i} />)}
+            {Array.from({ length: daysInMonth }, (_, idx) => {
+              const d = idx + 1
+              const iso = `${ym.y}-${String(ym.m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+              const disabled = iso < minDate
+              return (
+                <button
+                  key={iso}
+                  type="button"
+                  className={'cal-day num' + (iso === minDate ? ' is-today' : '')}
+                  aria-pressed={iso === selectedDate}
+                  disabled={disabled}
+                  onClick={() => onPick(iso)}
+                >
+                  {d}
+                </button>
+              )
+            })}
+          </div>
         </div>
       </div>
     </div>
@@ -212,21 +214,16 @@ export function ShortStayTab({
 
   return (
     <>
-      <div className="bk-walk">
-        {CLOCK_IC}
-        <div>
-          <b>Reserve a few hours</b>
-          <span>Paid in full ahead — your room is ready when you arrive.</span>
+      <div className="ss-subbar">
+        <div className="ss-subbar-note"><strong>Short stay</strong> · Paid in full ahead — your room is ready when you arrive.</div>
+        <div className="ss-dur-bar" role="group" aria-label="Short stay duration">
+          {availableDurations.map(h => (
+            <button key={h} type="button" aria-pressed={activeHours === h} onClick={() => onPickHours(h)}>
+              {DURATION_ARCS[h]}
+              {h} hours
+            </button>
+          ))}
         </div>
-      </div>
-
-      <div className="chips bk-chips" role="group" aria-label="Short stay duration">
-        {availableDurations.map(h => (
-          <button key={h} type="button" aria-pressed={activeHours === h} onClick={() => onPickHours(h)}>
-            {DURATION_ARCS[h]}
-            {h} hours
-          </button>
-        ))}
       </div>
 
       <div className="bk-grid" key={`${date}-${activeHours}`}>
@@ -234,9 +231,8 @@ export function ShortStayTab({
           const st = roomShortStatus(r, date, activeHours, taken, nowInfo)
           const price = shortStayRate(r, st.hours)
           const disabled = st.times.length === 0
-          const badgeCls = st.kind === 'open' ? 'free' : st.kind === 'partial' ? 'partial' : ''
           const photo = photoOfRoom(r)
-          const onlyNote = shortStayRate(r, activeHours) === 0 ? <span>{st.hours} hours only</span> : null
+          const onlyNote = shortStayRate(r, activeHours) === 0 ? <div className="bk-card-note">{st.hours} hours only</div> : null
           return (
             <article
               key={r.id}
@@ -248,16 +244,22 @@ export function ShortStayTab({
                   ? <img src={photo} alt={`Room ${r.room_number} — ${r.name}`} loading="lazy" />
                   : <div className="no"><span>{r.room_number}</span></div>}
                 <span className="bk-no">Room {r.room_number}</span>
-                <span className={'bk-st ' + badgeCls}>{st.label}</span>
+                {st.kind === 'open' ? (
+                  <span className="bk-st avail"><span className="bk-st-dot" aria-hidden="true" />{st.label}</span>
+                ) : st.kind === 'partial' ? (
+                  <span className="bk-st partial"><span className="bk-st-dot" aria-hidden="true" />{st.label}</span>
+                ) : (
+                  <span className="bk-st">{st.label}</span>
+                )}
               </div>
-              <h3>{r.name}</h3>
-              <div className="bk-meta">
-                <span>{USERS_IC}For {r.capacity}</span>
-                {onlyNote}
+              <div className="bk-title-row">
+                <h3>{r.name}</h3>
+                <span className="cap-badge num">{USERS_IC}<span>{r.capacity} guests</span></span>
               </div>
+              {onlyNote}
               <div className="bk-foot">
                 <div className="bk-pr num">
-                  <b>{pesoWhole(price)}</b> <span>for {st.hours} hours</span>
+                  <b>{pesoWhole(price)}</b> <span>/ {st.hours} hrs</span>
                 </div>
                 <button
                   type="button"

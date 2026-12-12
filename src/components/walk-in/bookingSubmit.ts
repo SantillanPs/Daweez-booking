@@ -209,13 +209,14 @@ export async function submitBookingForm(p: BookingSubmitParams): Promise<Booking
       const sel = p.unitSelections[key]
       const venueId = unitOfLine(key)
       const rentals = (p.bookingType === 'partner' || !isFirstVenue) ? undefined : {
-        bigTableCount: 0,
-        smallTableCount: 0,
+        bigTableCount: p.formBigTable || 0,
+        smallTableCount: p.formSmallTable || 0,
         chairCount: p.formChairs,
-        mineralWaterCount: 0,
+        mineralWaterCount: p.formMineralWater || 0,
         tableCount: p.formEventTable,
         tentCount: p.formEventTent
       }
+      const reqAddons = isFirstVenue ? p.formEventAddons : undefined
       isFirstVenue = false
       const existingBooking = rowFor(key, 'venue_id')
       if (existingBooking) processedBookingIds.add(existingBooking.id)
@@ -225,7 +226,10 @@ export async function submitBookingForm(p: BookingSubmitParams): Promise<Booking
       const kind = withVenueType(existingBooking?.event_addons, p.formVenueTypes[key])
       const charges = firstCharges()
       const less = p.formExclusiveLess?.[key]
-      const eventAddons = less ? { ...kind, ...charges, exclusive_less: less } : charges ? { ...kind, ...charges } : kind
+      const mergedAddons: EventAddons | undefined = (kind || charges || less || reqAddons)
+        ? { ...kind, ...charges, ...(reqAddons || {}), ...(less ? { exclusive_less: less } : {}) }
+        : undefined
+      const eventAddons = mergedAddons && Object.keys(mergedAddons).length > 0 ? mergedAddons : undefined
 
       const b = await p.createManualBooking({
         id: existingBooking?.id,

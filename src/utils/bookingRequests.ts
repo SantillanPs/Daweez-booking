@@ -10,7 +10,11 @@ import { onLead } from './bookingBalance'
 
 export interface BookingRequest {
   id: string
-  source: 'whatsapp' | 'messenger' | 'website'
+  source: 'whatsapp' | 'messenger' | 'website' | 'airbnb'
+  /** An Airbnb guest (2026-12-02, read from Airbnb's email by `airbnb-mail`): the conversation to reply in, and
+   *  whether they only asked or asked to book. The desk answers on Airbnb; nothing is booked from here. */
+  channel_thread?: string | null
+  channel_kind?: 'inquiry' | 'request' | null
   /** A room's or a venue's id. */
   room_id: string
   check_in: string
@@ -43,10 +47,24 @@ export interface BookingRequest {
   pay_on?: string | null
   /** "Confirm only" (2026-11-27): the desk found the money; the guest is told, nothing is booked yet. */
   pay_confirmed_at?: string | null
-  /** Short stay online booking (2026-12-07): hours (3 | 6 | 12), planned check-in time (HH:MM), and optional room extras. */
+  /** Short stay & venue online booking: hours, planned start time (HH:MM), package kind, and optional extras. */
   stay_hours?: number | null
   stay_start?: string | null
-  extras?: { extraFoamCount?: number; extraPillowCount?: number; extraBlanketCount?: number; extraTowelCount?: number } | null
+  venue_type?: string | null
+  extras?: {
+    extraFoamCount?: number
+    extraPillowCount?: number
+    extraBlanketCount?: number
+    extraTowelCount?: number
+    bigTableCount?: number
+    smallTableCount?: number
+    chairCount?: number
+    tentCount?: number
+    mineralWaterCount?: number
+    fullBandAndLights?: boolean
+    stage?: boolean
+    ledWall?: boolean
+  } | null
 }
 
 /** Every room (or the venue) a request asks for, the first one first. */

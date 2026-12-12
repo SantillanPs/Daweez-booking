@@ -20,6 +20,7 @@ import { freshReceiptNumber } from '../../utils/receiptNumber'
 import { payOnBill } from '../../utils/billPayment'
 import { focusBookingAfterCreate, takeFocusedBooking } from '../../utils/bookingFocus'
 import { dateToString, pesoWhole } from '../../utils/helpers'
+import { venueEquipmentFromExtras, venueEventAddonsFromExtras } from '../../utils/venueAvailability'
 import { showToast } from '../../utils/toast'
 import { chime, wakeChime } from '../../utils/chime'
 import { BookingRequestsContext, BookingRequestsContextValue } from './bookingRequestsContext'
@@ -282,7 +283,7 @@ export function BookingRequestsProvider({ children }: { children: React.ReactNod
     setManualOpenId(null)
     asks.answered(r.id)
     closeBookingRequest(r.id, 'declined', undefined, note).then(
-      () => showToast('Turned down · ' + r.guest_name, 'success', {
+      () => showToast((r.source === 'airbnb' ? 'Done · ' : 'Turned down · ') + r.guest_name, 'success', {
         label: 'Undo',
         run: () => {
           undismissRequest(r)
@@ -342,6 +343,9 @@ export function BookingRequestsProvider({ children }: { children: React.ReactNod
             initialStayHalf={bookingAsk.stay_start && bookingAsk.stay_start >= '12:00' ? 1 : 0}
             initialStayStart={bookingAsk.stay_start ? bookingAsk.stay_start.slice(0, 5) : undefined}
             initialExtras={bookingAsk.extras || undefined}
+            initialVenueTypes={bookingAsk.venue_type ? { [bookingAsk.room_id]: bookingAsk.venue_type } : undefined}
+            initialVenueExtras={venueEquipmentFromExtras(bookingAsk.extras)}
+            initialEventAddons={venueEventAddonsFromExtras(bookingAsk.extras)}
             initialGuest={{ name: bookingAsk.guest_name, phone: bookingAsk.phone, companions: bookingAsk.companions }}
             autoBook={bookNow}
             onBooked={rows => {

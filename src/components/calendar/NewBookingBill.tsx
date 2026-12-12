@@ -88,7 +88,7 @@ export interface Discount { pct: boolean; v: number; note?: string }
  * the booking form's own `submitBookingForm`, so the rooms, prices, receipt and rollback are the
  * form's; nothing is saved until Book.
  */
-export function NewBookingBill({ rooms, venues, bookings, allBookings, createManualBooking, updateBooking, cancelBooking, deleteBooking, initialSelections, initialStayHours, initialStayHalf, initialStayStart, initialExtras, initialGuest, autoBook, editing, desk, mark: tapped, onSaved, onBooked, onBooking, onClose }: {
+export function NewBookingBill({ rooms, venues, bookings, allBookings, createManualBooking, updateBooking, cancelBooking, deleteBooking, initialSelections, initialStayHours, initialStayHalf, initialStayStart, initialExtras, initialVenueTypes, initialVenueExtras, initialEventAddons, initialGuest, autoBook, editing, desk, mark: tapped, onSaved, onBooked, onBooking, onClose }: {
   rooms: Room[]; venues: Venue[]; bookings: Booking[]; allBookings: Booking[]
   createManualBooking: (params: ManualBookingInput) => Promise<Booking>
   updateBooking: (b: Booking) => Promise<void>
@@ -102,6 +102,12 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
   initialStayStart?: string
   /** Optional room extras prefilled from a website short-stay request. */
   initialExtras?: Partial<Extras>
+  /** Optional venue package kind prefilled from a website venue request. */
+  initialVenueTypes?: Record<string, string>
+  /** Optional venue equipment prefilled from a website venue request. */
+  initialVenueExtras?: Partial<EquipmentRental>
+  /** Optional venue event add-ons prefilled from a website venue request. */
+  initialEventAddons?: Pick<EventAddons, 'fullBandAndLights' | 'stage' | 'ledWall'>
   /** A guest's request being booked: their name and number are already written in. */
   initialGuest?: { name: string; phone: string; companions?: string[] }
   /** A request confirmed and booked at once (Sebastian, 2026-11-27): the bill saves itself unseen; it shows only if the save fails. */
@@ -170,7 +176,9 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
   // Every charge of the booking, wherever it was written — saved back onto the first unit.
   const [charges, setCharges] = useState<BillCharge[]>(() => (editing || []).flatMap(b => b.event_addons?.charges || []))
   const [kinds, setKinds] = useState<Record<string, string>>(() =>
-    Object.fromEntries((editing || []).filter(b => b.venue_id && b.event_addons?.venue_type).map(b => [keyOf(b), b.event_addons!.venue_type!])))
+    editing
+      ? Object.fromEntries(editing.filter(b => b.venue_id && b.event_addons?.venue_type).map(b => [keyOf(b), b.event_addons!.venue_type!]))
+      : initialVenueTypes || {})
   // The bill's discounts live on one room, its first (2026-11-07), each with its note (2026-10-29).
   const [discs, setDiscs] = useState<Discount[]>(() =>
     ((editing || []).map(b => discountsOf(b.applied_discount)).find(l => l.length > 0) || [])
@@ -243,6 +251,7 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
   const list: [string, Sel][] = isShort ? [[units[0][0], { ...units[0][1], checkOut: nextDay(units[0][1].checkIn) }]] : units
   const first = list[0]?.[1]
   const firstRoomId = list.find(([, s]) => s.type === 'room')?.[0]
+  const firstVenueId = list.find(([, s]) => s.type === 'venue')?.[0]
   const deal = partnerDeals.find(d => d.id === to?.dealId)
   // The saved prices hold only while it is the same agency: another one brings its own.
   const sameDeal = !!deal && deal.id === ed?.partner_deal_id
@@ -268,6 +277,11 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
   const draftOf = (id: string, s: Sel, i: number): Booking => {
     const ea: EventAddons = {}
     if (kinds[id]) ea.venue_type = kinds[id]
+    if (s.type === 'venue' && id === firstVenueId && initialEventAddons) {
+      if (initialEventAddons.fullBandAndLights) ea.fullBandAndLights = true
+      if (initialEventAddons.stage) ea.stage = true
+      if (initialEventAddons.ledWall) ea.ledWall = true
+    }
     const less = lessOf(id, s)
     if (less?.length) ea.exclusive_less = less
     if (i === 0 && charges.length > 0) ea.charges = charges
@@ -276,7 +290,10 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
     // An agency's stay takes extras like anyone's (Sebastian, 2026-11-14: the agency changes only who the
     // bill is to and the price, as he ruled on 2026-10-06).
     const rentals: EquipmentRental | undefined = id === firstRoomId
-      ? { bigTableCount: 0, smallTableCount: 0, chairCount: 0, mineralWaterCount: 0, ...extras } : undefined
+      ? { bigTableCount: 0, smallTableCount: 0, chairCount: 0, mineralWaterCount: 0, ...extras }
+      : id === firstVenueId && (editing?.find(b => b.venue_id && b.equipment_rentals)?.equipment_rentals || initialVenueExtras)
+        ? { bigTableCount: 0, smallTableCount: 0, chairCount: 0, mineralWaterCount: 0, ...(editing?.find(b => b.venue_id && b.equipment_rentals)?.equipment_rentals || initialVenueExtras) }
+        : undefined
     // A correction starts from the saved row, so its payments, breakfasts and hours stay on the bill.
     const saved = rowOf(id)
     return {
@@ -586,7 +603,13 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
       formBreakfastRoomIds: isShort ? [] : breakfast, formBreakfastDays: bfDays, formBreakfastPlans: isShort ? {} : bfPlans, formCompanions: companions.filter(c => c.name.trim()),
       ...extrasOf(extras),
       // What the bill does not show is sent back as saved, or the save would blank it.
-      formChairs: venueKit?.chairCount || 0, formEventTable: venueKit?.tableCount || 0, formEventTent: venueKit?.tentCount || 0,
+      formBigTable: venueKit?.bigTableCount ?? initialVenueExtras?.bigTableCount ?? 0,
+      formSmallTable: venueKit?.smallTableCount ?? initialVenueExtras?.smallTableCount ?? 0,
+      formChairs: venueKit?.chairCount ?? initialVenueExtras?.chairCount ?? 0,
+      formEventTable: venueKit?.tableCount ?? initialVenueExtras?.tableCount ?? 0,
+      formEventTent: venueKit?.tentCount ?? initialVenueExtras?.tentCount ?? 0,
+      formMineralWater: venueKit?.mineralWaterCount ?? initialVenueExtras?.mineralWaterCount ?? 0,
+      formEventAddons: initialEventAddons,
       formVenueExcessHours: ed?.venue_excess_hours || 0, formBlockNotes: ed?.notes || '', venueDayBlocks: ed?.venue_day_blocks || undefined,
       discounts: given.map(d => ({ type: d.pct ? 'percent' as const : 'flat' as const, value: d.v, note: d.note?.trim() || undefined })),
       formVenueTypes: kinds,

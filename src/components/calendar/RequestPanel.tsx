@@ -6,12 +6,16 @@ import { isRoomAvailable, isVenueRangeAvailable } from '../../utils/availability
 import { BookingRequest, bookedAlready, paymentShotUrl, referenceSeen, unitsOf } from '../../utils/bookingRequests'
 import { getPaymentAccounts } from '../../utils/paymentAccounts'
 import { dateToString, parseDay, pesoWhole, shortDay } from '../../utils/helpers'
+import { extrasSummary, fmtMin, hhmmToMin } from '../../utils/shortStayAvailability'
+import { venueExtrasSummary } from '../../utils/venueAvailability'
+import { venueTypeOf, venueTypeTitle } from '../../utils/venueTypes'
 import { RequestMark } from './RequestBell'
 import { NewTag } from '../NewMark'
 import { markSeen } from '../../utils/newMarks'
-import { extrasSummary, fmtMin, hhmmToMin, nextMorningLabel } from '../../utils/shortStayAvailability'
 
-const SOURCE = { whatsapp: 'WhatsApp', messenger: 'Messenger', website: 'Website' }
+const SOURCE = { whatsapp: 'WhatsApp', messenger: 'Messenger', website: 'Website', airbnb: 'Airbnb' }
+// Where the desk answers an Airbnb guest when the email gave no link to the conversation.
+const AIRBNB_INBOX = 'https://www.airbnb.com/hosting/inbox'
 const digits = (v?: string | null) => (v || '').replace(/\D/g, '')
 
 /** Who the screenshot says the money went to, and whether that is the hotel's account. The apps hide the middle of
@@ -73,15 +77,19 @@ export function RequestPanel({ request: r, rooms, venues, bookings, urgent, wait
     const room = rooms.find(x => x.id === id)
     return room ? 'Room ' + room.room_number : venues.find(x => x.id === id)?.name || 'Room'
   }
+  // An Airbnb guest is answered on Airbnb, and a stay booked there arrives by the calendar link: nothing books here.
+  const airbnb = r.source === 'airbnb'
   // Booked by hand already (the guest called): that booking is not "taken", it is this request.
-  const found = bookedAlready(r, bookings)
-  const shortHours = r.stay_hours ? Number(r.stay_hours) : 0
-  const shortStart = r.stay_start ? r.stay_start.slice(0, 5) : ''
-  const shortFacts = shortHours ? { stay_hours: shortHours, stay_half: (shortStart && shortStart >= '12:00' ? 1 : 0) as 0 | 1, stay_start: shortStart || undefined } : undefined
-  const shortEndMin = shortHours && shortStart ? hhmmToMin(shortStart) + shortHours * 60 : 0
-  const extrasLabel = r.extras ? extrasSummary(r.extras) : ''
-  // A website request can ask for several rooms (2026-11-26); each one is checked.
-  const taken = found ? [] : unitsOf(r).filter(u => !(rooms.some(x => x.id === u) ? isRoomAvailable(u, r.check_in, r.check_out, bookings, undefined, shortFacts) : isVenueRangeAvailable(u, r.check_in, r.check_out, bookings)))
+  const found = airbnb ? null : bookedAlready(r, bookings)
+  // A website request can ask for several rooms (2026-11-26), or a short stay (2026-12-07); each one is checked.
+  const shortHours = Number(r.stay_hours || 0)
+  const shortStart = r.stay_start ? r.stay_start.slice(0, 5) : undefined
+  const shortFacts = shortHours
+    ? { stay_hours: shortHours, stay_half: (shortStart && shortStart >= '12:00' ? 1 : 0) as 0 | 1, stay_start: shortStart }
+    : undefined
+  const taken = found ? [] : unitsOf(r).filter(u => !(rooms.some(x => x.id === u)
+    ? isRoomAvailable(u, r.check_in, r.check_out, bookings, undefined, shortFacts)
+    : isVenueRangeAvailable(u, r.check_in, r.check_out, bookings, undefined, shortFacts)))
   const [removing, setRemoving] = useState(false)
   const [copied, setCopied] = useState(false)
   const paid = !!r.pay_amount
@@ -111,6 +119,16 @@ export function RequestPanel({ request: r, rooms, venues, bookings, urgent, wait
   const deposit = r.quoted_total ? Math.round(r.quoted_total / 2) : 0
   // The website writes breakfast as the note; it reads better as one of the stay's facts.
   const breakfast = r.note === 'Wants breakfast'
+  const extrasLabel = [extrasSummary(r.extras), venueExtrasSummary(r.extras)].filter(Boolean).join(', ')
+  const reqVenue = !allRooms ? venues.find(x => x.id === r.room_id) : undefined
+  const reqVenueType = reqVenue && r.venue_type ? venueTypeOf(reqVenue, r.venue_type) : undefined
+  const venueKindLabel = reqVenue && reqVenueType
+    ? venueTypeTitle(reqVenue, reqVenueType)
+    : r.room_id === 'venue-gazebo' && shortHours === 4
+      ? '4h AC'
+      : ''
+  const shortStartMin = shortStart ? hhmmToMin(shortStart) : null
+  const shortEndMin = shortHours && shortStartMin !== null ? shortStartMin + shortHours * 60 : null
   const end = (day: string, label: string) => {
     const d = parseDay(day)
     return (
@@ -169,61 +187,61 @@ export function RequestPanel({ request: r, rooms, venues, bookings, urgent, wait
           </div>
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <h3 className="min-w-0 font-display font-bold text-[22px] leading-tight text-main break-words">{r.guest_name}</h3>
-            <button type="button" onClick={copy} title="Copy the number" className="inline-grid text-[15px] font-semibold tabular-nums text-gold-800 active:scale-95 transition-transform cursor-pointer">
+            {/* Airbnb hides the guest's number until they book. */}
+            {r.phone && <button type="button" onClick={copy} title="Copy the number" className="inline-grid text-[15px] font-semibold tabular-nums text-gold-800 active:scale-95 transition-transform cursor-pointer">
               <span className={'[grid-area:1/1] inline-flex items-center gap-1.5 border-b-[1.5px] border-dashed border-gold-200 transition-[opacity,transform] duration-200 ' + (copied ? 'opacity-0 -translate-y-1.5' : '')}><Phone className="w-4 h-4" />{r.phone}</span>
               <span aria-live="polite" className={'[grid-area:1/1] text-emerald-700 transition-[opacity,transform] duration-200 ' + (copied ? '' : 'opacity-0 translate-y-1.5')}>Copied</span>
-            </button>
+            </button>}
           </div>
         </div>
 
         <div className="grid gap-2.5">
-          {shortHours > 0 ? (
-            <div className="bw-arrive relative grid grid-cols-[1fr_auto_1fr_auto] rounded-xl bg-softbg">
-              <NewTag id="request-ticket" />
-              <div className="grid gap-px px-2 py-2.5 text-center">
-                <span className="flex items-center justify-center gap-1 text-[11px] font-bold uppercase tracking-wide text-muted"><CalendarDays className="w-3.5 h-3.5 text-gold-600" />In</span>
-                <b className="font-display text-[20px] leading-tight font-bold tabular-nums text-main">{shortStart ? fmtMin(hhmmToMin(shortStart)) : '—'}</b>
-                <span className="text-[12px] font-semibold text-muted">{shortDay(r.check_in)}</span>
-              </div>
-              <span className="grid place-items-center content-center gap-0.5 px-0.5 text-[11px] font-bold text-gold-800" title={`${shortHours} hours`}>
+          <div className="bw-arrive relative grid grid-cols-[1fr_auto_1fr_auto] rounded-xl bg-softbg">
+            <NewTag id="request-ticket" />
+            {end(r.check_in, shortHours ? 'Day' : 'In')}
+            {shortHours ? (
+              <span className="grid place-items-center content-center gap-0.5 px-0.5 text-[11px] font-bold text-gold-800" title={shortHours + ' hours'}>
                 <Clock className="w-[18px] h-[18px] text-gold-600" />{shortHours}h
               </span>
-              <div className="grid gap-px px-2 py-2.5 text-center">
-                <span className="flex items-center justify-center gap-1 text-[11px] font-bold uppercase tracking-wide text-muted"><CalendarDays className="w-3.5 h-3.5 text-gold-600" />Out</span>
-                <b className="font-display text-[20px] leading-tight font-bold tabular-nums text-main">{shortEndMin ? fmtMin(shortEndMin) : '—'}</b>
-                <span className="text-[12px] font-semibold text-muted">{shortEndMin >= 1440 ? nextMorningLabel(r.check_in) : shortDay(r.check_in)}</span>
-              </div>
-              <span className={'grid place-items-center content-center gap-0.5 rounded-r-xl px-3.5 text-white transition-colors duration-300 ' + (taken.length ? 'bg-danger-600' : 'bg-ink-900')}>
-                <BedDouble className="w-[18px] h-[18px] opacity-70" />
-                <b className={'font-display font-bold leading-none text-center ' + (tile.length > 5 ? 'text-[14px] max-w-[6.5rem]' : 'text-[22px]')}>{tile}</b>
-                <small className="text-[10px] font-bold uppercase opacity-85">{taken.length ? 'Taken' : 'Room'}</small>
-              </span>
-            </div>
-          ) : (
-            <div className="bw-arrive relative grid grid-cols-[1fr_auto_1fr_auto] rounded-xl bg-softbg">
-              <NewTag id="request-ticket" />
-              {end(r.check_in, 'In')}
+            ) : (
               <span className="grid place-items-center content-center gap-0.5 px-0.5 text-[11px] font-bold text-gold-800" title={nights + (nights === 1 ? ' night' : ' nights')}>
                 <Moon className="w-[18px] h-[18px] text-gold-600" />{nights}
               </span>
-              {end(r.check_out, 'Out')}
-              <span className={'grid place-items-center content-center gap-0.5 rounded-r-xl px-3.5 text-white transition-colors duration-300 ' + (taken.length ? 'bg-danger-600' : 'bg-ink-900')}>
-                <BedDouble className="w-[18px] h-[18px] opacity-70" />
-                <b className={'font-display font-bold leading-none text-center ' + (tile.length > 5 ? 'text-[14px] max-w-[6.5rem]' : 'text-[22px]')}>{tile}</b>
-                <small className="text-[10px] font-bold uppercase opacity-85">{taken.length ? 'Taken' : allRooms ? (units.length > 1 ? 'Rooms' : 'Room') : 'Venue'}</small>
-              </span>
-            </div>
-          )}
-          {(r.guests || r.arrival || breakfast || extrasLabel) && (
+            )}
+            {shortHours ? (
+              <div className="grid gap-px px-2 py-2.5 text-center">
+                <span className="flex items-center justify-center gap-1 text-[11px] font-bold uppercase tracking-wide text-muted"><Clock className="w-3.5 h-3.5 text-gold-600" />Time</span>
+                <b className="font-display text-[17px] leading-tight font-bold tabular-nums text-main">{shortStartMin !== null ? fmtMin(shortStartMin) : '—'}</b>
+                <span className="text-[11.5px] font-semibold text-muted tabular-nums">{shortEndMin !== null ? 'out ' + fmtMin(shortEndMin) : shortHours + ' hrs'}</span>
+              </div>
+            ) : end(r.check_out, 'Out')}
+            <span className={'grid place-items-center content-center gap-0.5 rounded-r-xl px-3.5 text-white transition-colors duration-300 ' + (taken.length ? 'bg-danger-600' : 'bg-ink-900')}>
+              <BedDouble className="w-[18px] h-[18px] opacity-70" />
+              <b className={'font-display font-bold leading-none text-center ' + (tile.length > 5 ? 'text-[14px] max-w-[6.5rem]' : 'text-[22px]')}>{tile}</b>
+              <small className="text-[10px] font-bold uppercase opacity-85">{taken.length ? 'Taken' : allRooms ? (units.length > 1 ? 'Rooms' : 'Room') : 'Venue'}</small>
+            </span>
+          </div>
+          {(r.guests || (r.arrival && !shortHours) || breakfast || extrasLabel || venueKindLabel) && (
             <div className="flex flex-wrap justify-evenly gap-x-3 gap-y-1.5 text-[13px] font-semibold text-main">
+              {venueKindLabel && <span className="inline-flex items-center gap-1.5 text-gold-800">{venueKindLabel}</span>}
               {r.guests ? <span className="inline-flex items-center gap-1.5"><Users className="w-[15px] h-[15px] text-gold-600" />{r.guests} {r.guests > 1 ? 'guests' : 'guest'}</span> : null}
-              {r.arrival && <span className="inline-flex items-center gap-1.5"><Clock className="w-[15px] h-[15px] text-gold-600" />{r.arrival}</span>}
+              {r.arrival && !shortHours && <span className="inline-flex items-center gap-1.5"><Clock className="w-[15px] h-[15px] text-gold-600" />{r.arrival}</span>}
               {breakfast && <span className="inline-flex items-center gap-1.5"><Coffee className="w-[15px] h-[15px] text-gold-600" />Breakfast</span>}
               {extrasLabel && <span className="inline-flex items-center gap-1.5 text-gold-800">{extrasLabel}</span>}
             </div>
           )}
           {r.companions?.length ? <p className="text-[14px] font-semibold text-main"><span className="text-muted">with</span> {r.companions.join(', ')}</p> : null}
-          {r.note && !breakfast && <p className="text-[13px] text-muted">{r.note}</p>}
+          {r.note && !breakfast && (airbnb
+            ? <p className="whitespace-pre-line break-words rounded-xl rounded-tl-sm bg-softbg px-3.5 py-2.5 text-[15px] text-main">{r.note}</p>
+            : <p className="text-[13px] text-muted">{r.note}</p>)}
+          {/* Airbnb gives the host 24 hours to answer an inquiry too ("You have until Dec 3, 3:35 PM to respond", the
+              first real one, 2026-12-02); a late answer counts against the hotel, and a request to book is turned down. */}
+          {airbnb && (
+            <p className="flex items-center gap-2 rounded-lg bg-gold-100 px-3 py-2 text-[13px] font-semibold text-gold-800">
+              <Clock aria-hidden="true" className="w-4 h-4 shrink-0" />
+              {r.channel_kind === 'request' ? 'Asked to book · ' : ''}Answer on Airbnb by {new Date(new Date(r.created_at).getTime() + 86400000).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+            </p>
+          )}
         </div>
 
         {found && (
@@ -323,7 +341,20 @@ export function RequestPanel({ request: r, rooms, venues, bookings, urgent, wait
           </p>
         ))}
 
-        {checked && (
+        {airbnb && (
+          <div className="grid gap-1">
+            <a href={r.channel_thread || AIRBNB_INBOX} target="_blank" rel="noopener noreferrer" data-track="reply on airbnb"
+              className="relative grid place-items-center w-full min-h-[54px] rounded-xl bg-[#E0565B] px-4 text-[16px] font-bold text-white hover:bg-[#c9474c] active:scale-[0.98] transition-[background-color,transform] duration-200">
+              <NewTag id="airbnb-inquiries" />
+              Reply on Airbnb
+            </a>
+            <button type="button" onClick={() => onDecline(r, 'Answered on Airbnb')} className="min-h-10 text-[13px] font-semibold text-muted hover:text-main cursor-pointer">
+              Done
+            </button>
+          </div>
+        )}
+
+        {checked && !airbnb && (
           payUpcoming && !found ? (
             <button type="button" className="bw-shine w-full min-h-[54px] rounded-xl bg-gold-400 px-4 text-[16px] font-bold text-ink-900 hover:bg-gold-600 active:scale-[0.98] transition-[background-color,transform] duration-200 cursor-pointer"
               onClick={close}>
@@ -339,7 +370,7 @@ export function RequestPanel({ request: r, rooms, venues, bookings, urgent, wait
           )
         )}
 
-        <div className="-mt-2 grid">
+        {!airbnb && <div className="-mt-2 grid">
           <div className={'grid transition-[grid-template-rows] duration-300 ' + (removing ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}>
             <div className="overflow-hidden">
               <button type="button" onClick={() => { saw(); onDecline(r, '') }} tabIndex={removing ? 0 : -1}
@@ -359,7 +390,7 @@ export function RequestPanel({ request: r, rooms, venues, bookings, urgent, wait
               {removing ? 'Keep it' : 'Remove'}
             </button>
           </div>
-        </div>
+        </div>}
       </div>
       {zoom && shot && <div onClick={() => setZoom(false)} className="fixed inset-0 z-10 grid place-items-center bg-slate-900/80 p-4 cursor-zoom-out animate-in fade-in duration-200 motion-reduce:animate-none">
         <img src={shot} alt="The guest's payment screenshot" className="max-h-[90vh] max-w-[90vw] object-contain rounded-lg animate-in zoom-in-95 duration-200 motion-reduce:animate-none" />
