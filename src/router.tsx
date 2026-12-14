@@ -191,11 +191,13 @@ const menuRoute = createRoute({
   component: lazyRouteComponent(() => import('./components/MenuTab'), 'MenuTab')
 })
 
-// What happened to each order slip: ordered, served, sent to the front desk or a room (Sebastian, 2026-11-05).
+// History is now unified into Orders (/restaurant); keep old URL working via redirect.
 const restaurantHistoryRoute = createRoute({
   getParentRoute: () => dashboardRoute,
   path: '/restaurant/history',
-  component: lazyRouteComponent(() => import('./components/RestaurantHistory'), 'RestaurantHistory')
+  beforeLoad: () => {
+    throw redirect({ to: '/restaurant' })
+  }
 })
 
 // The paper slip was a sub-tab for a day; since 2026-11-12 it is a popup on Orders, so the address goes there.

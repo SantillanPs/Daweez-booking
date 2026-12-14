@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useDashboardData } from './DashboardContext'
 import { Booking, AppliedDiscount } from '../types/booking'
-import { Tab, TabLine } from '../types/tab'
 import { MenuItem, getMenu } from '../utils/restaurantMenu'
-import { readPayLaterNames, readTodaySlips, savePaperSlip } from '../utils/tabs'
+import { readPayLaterNames, savePaperSlip } from '../utils/tabs'
+import { getUnifiedSlips, slipStats, UnifiedSlip } from '../utils/slipHistory'
 import { discountLabel, discountOffs } from '../utils/discounts'
 import { groupOf } from '../utils/bookingGroup'
 import { stayStage } from '../utils/stayStage'
@@ -14,7 +14,11 @@ import { dateToString, peso, randomUUID } from '../utils/helpers'
 import { showToast } from '../utils/toast'
 import { WorkingBill } from './calendar/WorkingBill'
 import { WritePaymentPopover } from './restaurant/WritePaymentPopover'
-import { LoggedTodayPanel } from './restaurant/LoggedTodayPanel'
+import {
+  LedgerScope,
+  LedgerStatusFilter,
+  UnifiedOrdersLedger,
+} from './restaurant/UnifiedOrdersLedger'
 
 interface DraftLine {
   key: string
@@ -59,12 +63,19 @@ function parseDish(text: string): { qty: number; query: string } {
 const todayIso = () => dateToString(new Date())
 
 export function RestaurantTab() {
-  const { bookings, rooms, venues, updateBooking } = useDashboardData()
+  const { bookings, allBookings, rooms, venues, updateBooking } = useDashboardData()
 
   const [menu, setMenu] = useState<MenuItem[]>([])
-  const [todaySlips, setTodaySlips] = useState<{ tab: Tab; lines: TabLine[] }[]>([])
+  const [slips, setSlips] = useState<UnifiedSlip[]>([])
+  const [days, setDays] = useState(14)
   const [loadingSlips, setLoadingSlips] = useState(true)
+  const [failedSlips, setFailedSlips] = useState(false)
   const [owingNames, setOwingNames] = useState<{ name: string; owed: number }[]>([])
+
+  // Option B layout & filter state
+  const [slipOpen, setSlipOpen] = useState(false)
+  const [scope, setScope] = useState<LedgerScope>('today')
+  const [statusFilter, setStatusFilter] = useState<LedgerStatusFilter>('all')
 
   // Paper slip draft state
   const [day, setDay] = useState(todayIso)
@@ -113,15 +124,21 @@ export function RestaurantTab() {
   const dishInputRef = useRef<HTMLInputElement>(null)
 
   const refreshSlips = useCallback(() => {
-    const t = todayIso()
-    void Promise.all([readTodaySlips(t), readPayLaterNames()])
-      .then(([slips, names]) => {
-        setTodaySlips(slips)
+    const since = new Date()
+    since.setHours(0, 0, 0, 0)
+    since.setDate(since.getDate() - (days - 1))
+    void Promise.all([getUnifiedSlips(since), readPayLaterNames()])
+      .then(([list, names]) => {
+        setSlips(list)
+        setFailedSlips(false)
         setOwingNames(names)
       })
-      .catch(err => console.error('Could not load today slips:', err))
+      .catch(err => {
+        console.error('Could not load restaurant slips:', err)
+        setFailedSlips(true)
+      })
       .finally(() => setLoadingSlips(false))
-  }, [])
+  }, [days])
 
   useEffect(() => {
     let alive = true
@@ -377,21 +394,149 @@ export function RestaurantTab() {
 
   const past = day !== todayIso()
   const dayDate = new Date(day + 'T12:00')
-  const todayGrandTotal = useMemo(
-    () => todaySlips.reduce((sum, { lines: ls, tab }) => {
-      const pos = ls.filter(l => Number(l.amount || 0) >= 0).reduce((s, l) => s + Number(l.amount || 0), 0)
-      const neg = ls.filter(l => Number(l.amount || 0) < 0).reduce((s, l) => s + Math.abs(Number(l.amount || 0)), 0)
-      const recDisc = (tab.payment_records || []).reduce((s, r) => s + Number(r.discount || 0), 0)
-      return sum + Math.max(0, pos - Math.min(pos, neg + recDisc))
-    }, 0),
-    [todaySlips],
-  )
+
+  const kpi = useMemo(() => {
+    const today = todayIso()
+    let todayCount = 0
+    let todayTotal = 0
+    let roomTotal = 0
+    let paidTotal = 0
+    let unpaidCount = 0
+    let unpaidBal = 0
+    for (const s of slips) {
+      const st = slipStats(s.tab, s.lines)
+      const isToday = dateToString(new Date(s.at)) === today
+      if (isToday) {
+        todayCount += 1
+        todayTotal += st.total
+        if (st.isRoom && !st.isPaid) roomTotal += st.balance
+        if (st.isPaid) paidTotal += st.total
+      }
+      if (!st.isRoom && !st.isPaid) {
+        unpaidCount += 1
+        unpaidBal += st.balance
+      }
+    }
+    return { todayCount, todayTotal, roomTotal, paidTotal, unpaidCount, unpaidBal }
+  }, [slips])
+
+  const jumpFromKPI = (nextScope: LedgerScope, nextFilter: LedgerStatusFilter) => {
+    setScope(nextScope)
+    setStatusFilter(nextFilter)
+  }
+
+  const isTodayAll = scope === 'today' && statusFilter === 'all'
+  const isTodayRoom = scope === 'today' && statusFilter === 'room'
+  const isTodayPaid = scope === 'today' && statusFilter === 'paid'
+  const isUnpaid = scope === 'unpaid'
 
   return (
-    <div className="mx-auto max-w-[1180px] px-3 sm:px-5 pt-3 pb-20 lg:pb-10 font-sans">
-      <div className="lg:grid lg:grid-cols-[minmax(0,1.38fr)_minmax(320px,0.92fr)] lg:gap-[18px] lg:items-start">
-        {/* ── Paper Order Slip Card ── */}
-        <div className="bg-card border border-paper-300 rounded-xl shadow-sm overflow-visible relative">
+    <div className="w-full pb-20 lg:pb-6 font-sans">
+      {/* ── Desktop Interactive KPI Strip + Slide-In Slip Toggle ── */}
+      <div className="hidden lg:flex items-center justify-between gap-3 flex-wrap bg-card border border-paper-300 rounded-xl shadow-sm p-2.5 mb-4">
+        <div className="flex items-stretch gap-2.5 flex-wrap flex-1">
+          <button
+            type="button"
+            onClick={() => jumpFromKPI('today', 'all')}
+            className={
+              'min-h-[60px] min-w-[148px] px-3.5 py-2 rounded-lg text-left flex flex-col justify-center gap-0.5 cursor-pointer transition-all ' +
+              (isTodayAll
+                ? 'bg-card border-[1.5px] border-ink-900 shadow-sm'
+                : 'bg-page border border-soft hover:border-paper-300 hover:bg-card')
+            }
+          >
+            <span className="text-[12px] font-semibold text-ink-600 leading-tight">
+              Today · {kpi.todayCount} slip{kpi.todayCount === 1 ? '' : 's'}
+            </span>
+            <span className="font-display text-[20px] font-bold text-ink-900 tabular-nums leading-tight">
+              {peso(kpi.todayTotal)}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => jumpFromKPI('today', 'room')}
+            className={
+              'min-h-[60px] min-w-[148px] px-3.5 py-2 rounded-lg text-left flex flex-col justify-center gap-0.5 cursor-pointer transition-all ' +
+              (isTodayRoom
+                ? 'bg-gold-100/70 border-[1.5px] border-gold-400'
+                : 'bg-page border border-soft hover:border-paper-300 hover:bg-card')
+            }
+          >
+            <span className="text-[12px] font-semibold text-ink-600 leading-tight">Room Charges</span>
+            <span className="font-display text-[20px] font-bold text-gold-800 tabular-nums leading-tight">
+              {peso(kpi.roomTotal)}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => jumpFromKPI('today', 'paid')}
+            className={
+              'min-h-[60px] min-w-[148px] px-3.5 py-2 rounded-lg text-left flex flex-col justify-center gap-0.5 cursor-pointer transition-all ' +
+              (isTodayPaid
+                ? 'bg-emerald-50 border-[1.5px] border-emerald-200'
+                : 'bg-page border border-soft hover:border-paper-300 hover:bg-card')
+            }
+          >
+            <span className="text-[12px] font-semibold text-ink-600 leading-tight">Paid Direct</span>
+            <span className="font-display text-[20px] font-bold text-emerald-700 tabular-nums leading-tight">
+              {peso(kpi.paidTotal)}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => jumpFromKPI('unpaid', 'all')}
+            className={
+              'min-h-[60px] min-w-[148px] px-3.5 py-2 rounded-lg text-left flex flex-col justify-center gap-0.5 cursor-pointer transition-all ' +
+              (isUnpaid
+                ? 'bg-danger-50 border-[1.5px] border-danger-600'
+                : kpi.unpaidCount > 0
+                  ? 'bg-danger-50 border border-danger-200 hover:border-danger-600'
+                  : 'bg-page border border-soft hover:border-paper-300 hover:bg-card')
+            }
+          >
+            <span className="text-[12px] font-semibold text-ink-600 leading-tight">
+              Unpaid Tabs ({kpi.unpaidCount})
+            </span>
+            <span className="font-display text-[20px] font-bold text-danger-600 tabular-nums leading-tight">
+              {peso(kpi.unpaidBal)}
+            </span>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setSlipOpen(o => !o)}
+          className={
+            'h-11 px-4 rounded-lg text-[14px] font-bold inline-flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap ' +
+            (slipOpen
+              ? 'bg-softbg text-ink-900 border border-paper-300 hover:border-ink-900'
+              : 'bg-ink-900 text-white border border-ink-900 hover:bg-[#2E2E2E]')
+          }
+        >
+          {slipOpen ? (
+            '✕ Close Order Slip'
+          ) : (
+            <>
+              <span className="w-[22px] h-[22px] rounded-[6px] bg-gold-400 text-ink-900 grid place-items-center text-[16px] font-extrabold leading-none">
+                +
+              </span>
+              <span>New Order Slip</span>
+            </>
+          )}
+        </button>
+      </div>
+
+      <div className={slipOpen ? 'lg:grid lg:grid-cols-[420px_minmax(0,1fr)] lg:gap-[18px] lg:items-start' : ''}>
+        {/* ── Paper Order Slip Card (always visible on Phone; slide-in on PC) ── */}
+        <div
+          className={
+            (slipOpen ? 'block ' : 'lg:hidden ') +
+            'bg-card border border-paper-300 rounded-xl shadow-sm overflow-visible relative lg:sticky lg:top-[116px]'
+          }
+        >
           {/* Header + Guest / Room section (warm paper surface clearly separated from white items ledger) */}
           <div className="px-4 py-3 rounded-t-[11px] bg-page flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
@@ -428,27 +573,38 @@ export function RestaurantTab() {
               </div>
             </div>
 
-            <div className="inline-flex bg-softbg border border-paper-300 rounded-lg p-0.5 gap-0.5">
-              <button
-                type="button"
-                onClick={() => { setMode('walkin'); setRoomDropOpen(false) }}
-                className={
-                  'px-3 py-1.5 rounded-md text-[12px] font-semibold cursor-pointer transition-all ' +
-                  (mode === 'walkin' ? 'bg-card text-ink-900 shadow-sm' : 'text-ink-600 hover:text-ink-900')
-                }
-              >
-                Walk-in
-              </button>
-              <button
-                type="button"
-                onClick={() => { setMode('room'); setPayPopOpen(false); setSelectedBookingId(''); setRoomQuery('') }}
-                className={
-                  'px-3 py-1.5 rounded-md text-[12px] font-semibold cursor-pointer transition-all ' +
-                  (mode === 'room' ? 'bg-card text-ink-900 shadow-sm' : 'text-ink-600 hover:text-ink-900')
-                }
-              >
-                Room
-              </button>
+            <div className="flex items-center gap-1.5">
+              <div className="inline-flex bg-softbg border border-paper-300 rounded-lg p-0.5 gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => { setMode('walkin'); setRoomDropOpen(false) }}
+                  className={
+                    'px-3 py-1.5 rounded-md text-[12px] font-semibold cursor-pointer transition-all ' +
+                    (mode === 'walkin' ? 'bg-card text-ink-900 shadow-sm' : 'text-ink-600 hover:text-ink-900')
+                  }
+                >
+                  Walk-in
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setMode('room'); setPayPopOpen(false); setSelectedBookingId(''); setRoomQuery('') }}
+                  className={
+                    'px-3 py-1.5 rounded-md text-[12px] font-semibold cursor-pointer transition-all ' +
+                    (mode === 'room' ? 'bg-card text-ink-900 shadow-sm' : 'text-ink-600 hover:text-ink-900')
+                  }
+                >
+                  Room
+                </button>
+              </div>
+              {slipOpen && (
+                <button
+                  type="button"
+                  onClick={() => setSlipOpen(false)}
+                  className="hidden lg:inline-flex items-center h-8 px-2.5 rounded-lg border border-paper-300 bg-card text-[12px] font-bold text-ink-600 hover:border-ink-900 hover:text-ink-900 cursor-pointer"
+                >
+                  ✕ Close
+                </button>
+              )}
             </div>
           </div>
 
@@ -916,16 +1072,25 @@ export function RestaurantTab() {
           </div>
         </div>
 
-        {/* ── PC Right Column: Logged Today ── */}
-        <div className="hidden lg:block">
-          <LoggedTodayPanel
-            slips={todaySlips}
+        {/* ── PC Unified Order Ledger ── */}
+        <div className="hidden lg:block min-w-0">
+          <UnifiedOrdersLedger
+            slips={slips}
             bookings={bookings}
+            allBookings={allBookings}
             rooms={rooms}
             venues={venues}
             loading={loadingSlips}
+            failed={failedSlips}
+            scope={scope}
+            onScopeChange={setScope}
+            statusFilter={statusFilter}
+            onStatusFilterChange={setStatusFilter}
+            onLoadEarlier={() => setDays(d => d + 14)}
             onRefresh={refreshSlips}
             onOpenRoomBill={b => setRoomBillBooking(b)}
+            hideTopSummary
+            stackDetail={slipOpen}
           />
         </div>
       </div>
@@ -937,8 +1102,15 @@ export function RestaurantTab() {
           onClick={() => setPhoneSheetOpen(true)}
           className="w-full px-4 py-3 flex items-center justify-between text-[13px] font-bold text-ink-900 cursor-pointer"
         >
-          <span>{todaySlips.length} slips logged today</span>
-          <span className="font-mono">{peso(todayGrandTotal)} ⌃</span>
+          <span className="inline-flex items-center gap-2">
+            <span>{kpi.todayCount} slips today</span>
+            {kpi.unpaidCount > 0 && (
+              <span className="bg-danger-50 text-danger-600 border border-danger-200 text-[11px] font-bold px-1.5 py-px rounded-full">
+                {kpi.unpaidCount} unpaid
+              </span>
+            )}
+          </span>
+          <span className="font-mono">{peso(kpi.todayTotal)} ⌃</span>
         </button>
       </div>
 
@@ -950,7 +1122,7 @@ export function RestaurantTab() {
           <div className="bg-card rounded-t-[18px] h-[82vh] flex flex-col shadow-[0_-10px_28px_rgba(28,28,28,0.18)] overflow-hidden animate-in slide-in-from-bottom duration-200">
             <div className="w-9 h-1 rounded-full bg-paper-400 mx-auto mt-2 mb-0.5 shrink-0" />
             <div className="px-3.5 py-2 border-b border-soft flex items-center justify-between shrink-0">
-              <span className="text-[13px] font-bold text-ink-900">Today's slips</span>
+              <span className="text-[13px] font-bold text-ink-900">Order ledger</span>
               <button
                 type="button"
                 aria-label="Close"
@@ -961,13 +1133,20 @@ export function RestaurantTab() {
               </button>
             </div>
             <div className="flex-1 overflow-y-auto">
-              <LoggedTodayPanel
+              <UnifiedOrdersLedger
                 inSheet
-                slips={todaySlips}
+                slips={slips}
                 bookings={bookings}
+                allBookings={allBookings}
                 rooms={rooms}
                 venues={venues}
                 loading={loadingSlips}
+                failed={failedSlips}
+                scope={scope}
+                onScopeChange={setScope}
+                statusFilter={statusFilter}
+                onStatusFilterChange={setStatusFilter}
+                onLoadEarlier={() => setDays(d => d + 14)}
                 onRefresh={refreshSlips}
                 onOpenRoomBill={b => { setPhoneSheetOpen(false); setRoomBillBooking(b) }}
               />

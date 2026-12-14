@@ -30,7 +30,11 @@ import { BookingRequestsProvider } from './calendar/BookingRequestsHost'
  * where the cook reads it (Sebastian, 2026-10-04). Every screen is open to every member of staff — they swap
  * places through the day, and nothing is off limits to them.
  */
-const TABS = [
+const TABS: {
+  label: string
+  Icon: typeof ConciergeBell
+  screens: { label: string; to: string; isNew?: string }[]
+}[] = [
   {
     label: 'Front desk', Icon: ConciergeBell,
     screens: [
@@ -47,7 +51,8 @@ const TABS = [
       // Kitchen disabled for now
       // { label: 'Kitchen', to: '/restaurant/kitchen' },
       { label: 'Menu', to: '/restaurant/menu' },
-      { label: 'History', to: '/restaurant/history', isNew: 'restaurant-history-2' },
+      // History is unified into Orders
+      // { label: 'History', to: '/restaurant/history', isNew: 'restaurant-history-2' },
     ],
   },
   {
@@ -118,11 +123,6 @@ export function DashboardLayout() {
   const subTabs = currentTab && currentTab.screens.length > 1 ? currentTab.screens : null
   const isCalendarTab = here === '/calendar' || here === '/'
   const isSettings = here === '/settings'
-  // The till is used on a tablet or a phone most of the time (Sebastian, 2026-10-04). It
-  // fills the screen and scrolls only its menu, so who is being served and the order
-  // itself stay in reach of a thumb — unless the screen is too short for that (a phone on
-  // its side), where the page scrolls as it always did.
-  const isTill = here === '/restaurant'
   const tabsRef = useSlideMark<HTMLElement>(currentTab?.label)
   const subRef = useSlideMark<HTMLDivElement>(currentScreen?.to)
 
@@ -174,9 +174,8 @@ export function DashboardLayout() {
     <DashboardDataContext.Provider value={data}>
       <BookingRequestsProvider>
       <div className={isCalendarTab ? "h-screen bg-background flex flex-col overflow-hidden pb-[calc(57px+env(safe-area-inset-bottom,0px))] lg:pb-0"
-        : isTill ? "min-h-[100dvh] tall:h-[100dvh] tall:min-h-0 tall:flex tall:flex-col tall:overflow-hidden bg-background pb-[calc(57px+env(safe-area-inset-bottom,0px))] lg:pb-0"
-          : "min-h-screen bg-background pb-20 lg:pb-6"}>
-        <header className={`sticky top-0 z-40 bg-card border-b border-soft ${isCalendarTab || isTill ? 'flex-shrink-0' : ''}`}>
+        : "min-h-screen bg-background pb-20 lg:pb-6"}>
+        <header className={`sticky top-0 z-40 bg-card border-b border-soft ${isCalendarTab ? 'flex-shrink-0' : ''}`}>
           <div className="max-w-[1600px] mx-auto px-4 sm:px-6 h-[56px] flex items-center justify-between gap-4">
             <div className="flex items-center gap-3 shrink-0">
               {/* The hotel's own mark (Sebastian, 2026-10-05: "use this as the logo on the top
@@ -274,8 +273,7 @@ export function DashboardLayout() {
 
         <div className={isCalendarTab
           ? "max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-4 flex-1 min-h-0 flex flex-col overflow-hidden"
-          : isTill ? "max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-3 lg:py-4 tall:flex-1 tall:min-h-0 tall:flex tall:flex-col"
-            : "max-w-[1600px] mx-auto px-4 sm:px-6 py-4"
+          : "max-w-[1600px] mx-auto px-4 sm:px-6 py-4"
         }>
           <Outlet />
         </div>
