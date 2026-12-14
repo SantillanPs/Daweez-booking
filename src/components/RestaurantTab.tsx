@@ -72,6 +72,7 @@ export function RestaurantTab() {
   const [guestName, setGuestName] = useState('')
   const [laterOpen, setLaterOpen] = useState(false)
   const [selectedBookingId, setSelectedBookingId] = useState('')
+  const [roomQuery, setRoomQuery] = useState('')
   const [roomDropOpen, setRoomDropOpen] = useState(false)
   const [lines, setLines] = useState<DraftLine[]>([])
   const [dishQuery, setDishQuery] = useState('')
@@ -166,7 +167,12 @@ export function RestaurantTab() {
     return out
   }, [bookings, rooms, venues])
 
-  const selectedStay = activeStays.find(s => s.booking.id === selectedBookingId) || activeStays[0] || null
+  const selectedStay = activeStays.find(s => s.booking.id === selectedBookingId) || null
+  const roomHits = useMemo(() => {
+    const q = roomQuery.trim().toLowerCase()
+    if (!q) return activeStays
+    return activeStays.filter(s => s.label.toLowerCase().includes(q))
+  }, [activeStays, roomQuery])
 
   // Totals & discounts
   const subtotal = useMemo(() => lines.reduce((s, l) => s + l.price * l.qty, 0), [lines])
@@ -318,6 +324,8 @@ export function RestaurantTab() {
 
       setLines([])
       setGuestName('')
+      setSelectedBookingId('')
+      setRoomQuery('')
       setDiscounts([])
       setDraftPayments([])
       setPayPopOpen(false)
@@ -338,10 +346,12 @@ export function RestaurantTab() {
   let logBtnLabel = 'Log as unpaid'
 
   if (mode === 'room') {
-    dockStatus = (
+    dockStatus = selectedStay ? (
       <div className="text-[12px] font-semibold text-gold-800 bg-gold-100 border border-gold-300 px-2.5 py-1.5 rounded-lg inline-flex items-center">
-        Charges to {selectedStay?.unitName || 'Room'} at checkout
+        Charges to {selectedStay.unitName} at checkout
       </div>
+    ) : (
+      <span className="text-[12px] font-medium text-muted">Pick a room guest above</span>
     )
     logBtnClass = 'bg-ink-900 text-white hover:bg-[#303030]'
     logBtnLabel = '✓ Charge to room'
@@ -431,7 +441,7 @@ export function RestaurantTab() {
               </button>
               <button
                 type="button"
-                onClick={() => { setMode('room'); setPayPopOpen(false) }}
+                onClick={() => { setMode('room'); setPayPopOpen(false); setSelectedBookingId(''); setRoomQuery('') }}
                 className={
                   'px-3 py-1.5 rounded-md text-[12px] font-semibold cursor-pointer transition-all ' +
                   (mode === 'room' ? 'bg-card text-ink-900 shadow-sm' : 'text-ink-600 hover:text-ink-900')
@@ -473,27 +483,71 @@ export function RestaurantTab() {
               </>
             ) : (
               <>
-                <button
-                  type="button"
-                  onClick={() => setRoomDropOpen(o => !o)}
-                  className="w-full border border-gold-300 bg-page text-gold-800 rounded-lg px-3 py-2 text-[13.5px] font-semibold flex items-center justify-between cursor-pointer"
-                >
-                  <span>{selectedStay ? selectedStay.label : 'No checked-in rooms'}</span>
-                  <span>▾</span>
-                </button>
-                {roomDropOpen && activeStays.length > 0 && (
+                <div className="relative">
+                  <input
+                    type="text"
+                    placeholder="Search guest name or room # (e.g. Maria, 201)"
+                    value={roomQuery}
+                    onFocus={() => setRoomDropOpen(true)}
+                    onBlur={() => window.setTimeout(() => setRoomDropOpen(false), 150)}
+                    onChange={e => {
+                      setRoomQuery(e.target.value)
+                      setSelectedBookingId('')
+                      setRoomDropOpen(true)
+                    }}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' && roomHits.length > 0) {
+                        e.preventDefault()
+                        const pick = roomHits[0]
+                        setSelectedBookingId(pick.booking.id)
+                        setRoomQuery(pick.label)
+                        setRoomDropOpen(false)
+                      }
+                    }}
+                    className="w-full bg-card border border-paper-300 focus:border-gold-400 rounded-[9px] pl-3 pr-8 py-2 outline-none text-[15px] font-bold text-ink-900 placeholder:text-paper-500 placeholder:font-medium transition-colors"
+                  />
+                  {roomQuery && (
+                    <button
+                      type="button"
+                      aria-label="Clear room search"
+                      onMouseDown={e => {
+                        e.preventDefault()
+                        setRoomQuery('')
+                        setSelectedBookingId('')
+                        setRoomDropOpen(true)
+                      }}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full text-muted hover:bg-softbg hover:text-ink-900 grid place-items-center text-[15px] cursor-pointer"
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+                {roomDropOpen && (
                   <div className="absolute left-4 right-4 top-[calc(100%-2px)] z-30 max-h-56 overflow-y-auto bg-card border border-paper-300 rounded-[10px] shadow-softLg p-1">
-                    {activeStays.map(s => (
-                      <button
-                        key={s.booking.id}
-                        type="button"
-                        onClick={() => { setSelectedBookingId(s.booking.id); setRoomDropOpen(false) }}
-                        className="w-full text-left px-2.5 py-2 rounded-md text-[13px] font-semibold text-ink-900 hover:bg-gold-100/60 flex justify-between cursor-pointer"
-                      >
-                        <span>{s.label}</span>
-                        <span className="text-[11.5px] text-muted">{s.booking.check_out}</span>
-                      </button>
-                    ))}
+                    {roomHits.length === 0 ? (
+                      <div className="px-2.5 py-2 text-[12.5px] text-paper-500">
+                        {activeStays.length === 0 ? 'No checked-in rooms' : 'No matching guest or room'}
+                      </div>
+                    ) : (
+                      roomHits.map(s => (
+                        <button
+                          key={s.booking.id}
+                          type="button"
+                          onMouseDown={() => {
+                            setSelectedBookingId(s.booking.id)
+                            setRoomQuery(s.label)
+                            setRoomDropOpen(false)
+                          }}
+                          className={
+                            'w-full text-left px-2.5 py-2 rounded-md text-[13px] font-semibold text-ink-900 hover:bg-gold-100/60 flex justify-between cursor-pointer ' +
+                            (selectedBookingId === s.booking.id ? 'bg-gold-100/50' : '')
+                          }
+                        >
+                          <span>{s.label}</span>
+                          <span className="text-[11.5px] text-muted">{s.booking.check_out}</span>
+                        </button>
+                      ))
+                    )}
                   </div>
                 )}
               </>
@@ -502,7 +556,7 @@ export function RestaurantTab() {
 
           {/* Ledger Table */}
           <div className="px-4 pt-2 pb-3.5">
-            <div className="grid grid-cols-[96px_1fr_96px] gap-2 py-2 border-b-[1.5px] border-ink-900 text-[10.5px] font-bold tracking-[0.08em] uppercase text-muted">
+            <div className="grid grid-cols-[76px_1fr_78px] gap-2 py-2 border-b-[1.5px] border-ink-900 text-[10.5px] font-bold tracking-[0.08em] uppercase text-muted">
               <span>Qty</span>
               <span>Particulars</span>
               <span className="text-right">Amount</span>
@@ -514,20 +568,20 @@ export function RestaurantTab() {
               </div>
             ) : (
               lines.map(l => (
-                <div key={l.key} className="grid grid-cols-[96px_1fr_96px] gap-2 items-center py-2 border-b border-soft">
+                <div key={l.key} className="grid grid-cols-[76px_1fr_78px] gap-2 items-center py-2 border-b border-soft">
                   <div className="inline-flex items-center bg-softbg border border-paper-300 rounded-[7px] h-7 overflow-hidden w-fit">
                     <button
                       type="button"
                       onClick={() => stepQty(l.key, -1)}
-                      className="w-[26px] h-full text-[14px] font-semibold text-ink-600 hover:bg-paper-200 cursor-pointer"
+                      className="w-6 h-full text-[14px] font-semibold text-ink-600 hover:bg-paper-200 cursor-pointer"
                     >
                       −
                     </button>
-                    <span className="w-[26px] text-center text-[12.5px] font-bold font-mono">{l.qty}</span>
+                    <span className="min-w-[20px] px-0.5 text-center text-[12.5px] font-bold font-mono">{l.qty}</span>
                     <button
                       type="button"
                       onClick={() => stepQty(l.key, 1)}
-                      className="w-[26px] h-full text-[14px] font-semibold text-ink-600 hover:bg-paper-200 cursor-pointer"
+                      className="w-6 h-full text-[14px] font-semibold text-ink-600 hover:bg-paper-200 cursor-pointer"
                     >
                       +
                     </button>
@@ -849,7 +903,7 @@ export function RestaurantTab() {
               {dockStatus}
               <button
                 type="button"
-                disabled={lines.length === 0 || saving}
+                disabled={lines.length === 0 || (mode === 'room' && !selectedStay) || saving}
                 onClick={() => void handleLogSlip()}
                 className={
                   'h-9 px-4 rounded-lg text-[12.5px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer active:scale-[0.98] transition-all disabled:bg-[#B9B0A2] disabled:border-transparent disabled:text-white disabled:cursor-not-allowed ' +
