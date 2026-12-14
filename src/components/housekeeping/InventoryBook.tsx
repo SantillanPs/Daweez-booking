@@ -265,8 +265,8 @@ export function InventoryBook() {
           onOpenReceipt={() => setReceiptOpen(true)}
         />
 
-        {/* Quiet Summary Strip */}
-        <div className="bg-ink-800 text-[#B8B2A6] border-t border-ink-700 px-4 py-1.5 text-[12.5px] flex flex-wrap items-center gap-x-3 gap-y-1">
+        {/* Quiet Summary Strip (desktop; mobile shows Today spend in tab bar) */}
+        <div className="hidden sm:flex bg-ink-800 text-[#B8B2A6] border-t border-ink-700 px-4 py-1.5 text-[12.5px] flex-wrap items-center gap-x-3 gap-y-1">
           <span><b className="font-display text-chrome-text font-semibold tabular-nums">{mine.length}</b> items</span>
           <span>·</span>
           <span className={staleCount ? 'text-gold-400' : ''}>
@@ -277,17 +277,22 @@ export function InventoryBook() {
         </div>
 
         {/* Sub-tabs */}
-        <div role="group" className="flex gap-5 px-4 border-b border-soft bg-page">
-          {([
-            ['shelf', 'Inventory Shelf'],
-            ['log', `Stock-In Log (${activeLogCount})`],
-          ] as const).map(([t, label]) => (
-            <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}
-              className={'relative py-3 text-sm font-semibold cursor-pointer ' + (tab === t ? 'text-main' : 'text-muted hover:text-main')}>
-              {label}
-              {tab === t && <span className="absolute left-0 right-0 -bottom-px h-[2.5px] bg-ink-900" />}
-            </button>
-          ))}
+        <div role="group" className="flex items-center justify-between gap-3 px-4 border-b border-soft bg-page">
+          <div className="flex gap-5">
+            {([
+              ['shelf', 'Inventory Shelf'],
+              ['log', `Stock-In Log (${activeLogCount})`],
+            ] as const).map(([t, label]) => (
+              <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}
+                className={'relative py-3 text-sm font-semibold cursor-pointer ' + (tab === t ? 'text-main' : 'text-muted hover:text-main')}>
+                {label}
+                {tab === t && <span className="absolute left-0 right-0 -bottom-px h-[2.5px] bg-ink-900" />}
+              </button>
+            ))}
+          </div>
+          <span className="sm:hidden text-xs text-muted whitespace-nowrap">
+            Today <b className="font-display text-main tabular-nums">{peso(todaySpend)}</b>
+          </span>
         </div>
 
         {/* Sticky Undo & Draft Resume Banners */}
@@ -332,20 +337,20 @@ export function InventoryBook() {
         {tab === 'shelf' ? (
           <>
             {/* Search & Filter Toolbar */}
-            <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-soft bg-card">
-              <div className="flex-1 min-w-[180px]">
+            <div className="relative flex flex-wrap items-center gap-2 px-3 sm:px-4 py-2.5 pb-3 sm:pb-2.5 border-b border-soft bg-card">
+              <div className="w-full sm:w-auto sm:flex-1 sm:min-w-[180px]">
                 <input value={search} onChange={e => setSearch(e.target.value)}
                   placeholder={`Find an item in ${book}…`}
                   className="w-full bg-page border border-soft rounded-[10px] px-3 py-2 text-base text-main focus:outline-none focus:border-gold-400 focus:bg-card" />
               </div>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="w-full sm:w-auto flex flex-nowrap sm:flex-wrap gap-1.5 overflow-x-auto pb-0.5 sm:pb-0">
                 {([
                   ['all', `All (${mine.length})`],
                   ['stale', `Needs check (${staleCount})`],
                   ['today', `Checked today (${checkedTodayCount})`],
                 ] as const).map(([f, label]) => (
                   <button key={f} onClick={() => setFilter(f)}
-                    className={'px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition-colors ' + (
+                    className={'shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition-colors ' + (
                       filter === f
                         ? (f === 'stale' ? 'bg-gold-100 text-gold-800 border-gold-400' : 'bg-ink-900 text-chrome-text border-ink-900')
                         : 'bg-page text-muted border-soft hover:text-main'
@@ -354,10 +359,13 @@ export function InventoryBook() {
                   </button>
                 ))}
               </div>
+              <div className="sm:hidden absolute left-0 right-0 bottom-0 h-[3px] bg-ink-900/10">
+                <div className="h-full bg-emerald-700 transition-all duration-300" style={{ width: `${pct}%` }} />
+              </div>
             </div>
 
-            {/* Whisper-thin Progress Strip */}
-            <div className="flex items-center justify-between gap-3 px-4 py-1.5 bg-page border-b border-soft text-xs text-muted">
+            {/* Whisper-thin Progress Strip (desktop) */}
+            <div className="hidden sm:flex items-center justify-between gap-3 px-4 py-1.5 bg-page border-b border-soft text-xs text-muted">
               <span>Checked today: <b className="text-main">{checkedTodayCount} of {mine.length}</b> items</span>
               <div className="flex-1 max-w-[200px] h-1 bg-ink-900/10 rounded-full overflow-hidden">
                 <div className="h-full bg-emerald-700 rounded-full transition-all duration-300" style={{ width: `${pct}%` }} />
@@ -590,33 +598,79 @@ function Shelf({
             (isChecking ? 'bg-[#FFFDF8] shadow-[inset_2.5px_0_0_#D0AB60] ' : 'bg-card ') +
             (flash.includes(it.id) ? 'animate-[inv-flash_1.2s_ease]' : '')
           }>
-            <div className="flex items-center justify-between gap-3 px-4 py-3">
-              <div className="min-w-0">
-                <div className="font-bold text-[15px] flex items-center gap-2 flex-wrap">
-                  <span className="truncate">{it.name}</span>
-                  {cost && (
-                    <span className="text-xs font-medium text-muted tabular-nums">
-                      {peso(cost.per)}/{cost.unit === 'kg' ? 'kg' : 'pc'}
-                    </span>
-                  )}
+            <div className="px-3 sm:px-4 py-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="font-bold text-[15px] flex items-center gap-2 flex-wrap">
+                    <span className="truncate">{it.name}</span>
+                    {cost && (
+                      <span className="text-xs font-medium text-muted tabular-nums">
+                        {peso(cost.per)}/{cost.unit === 'kg' ? 'kg' : 'pc'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[12.5px] text-muted mt-0.5 flex flex-wrap items-center gap-1.5">
+                    {days === 0 ? <span className="text-emerald-700 font-semibold">Checked today</span>
+                      : days === null ? <span className="text-gold-800 font-semibold">Not checked yet</span>
+                        : days >= 14 ? <span className="text-gold-800 font-semibold">Not checked in {days} days</span>
+                          : days === 1 ? 'Checked yesterday' : `Checked ${days} days ago`}
+                    <span>·</span>
+                    <button type="button" onClick={() => onUnit(it.id)}
+                      className="text-xs font-semibold text-muted hover:text-main underline decoration-dotted underline-offset-[3px] cursor-pointer">
+                      Switch unit
+                    </button>
+                  </div>
                 </div>
-                <div className="text-[12.5px] text-muted mt-0.5 flex flex-wrap items-center gap-1.5">
-                  {days === 0 ? <span className="text-emerald-700 font-semibold">Checked today</span>
-                    : days === null ? <span className="text-gold-800 font-semibold">Not checked yet</span>
-                      : days >= 14 ? <span className="text-gold-800 font-semibold">Not checked in {days} days</span>
-                        : days === 1 ? 'Checked yesterday' : `Checked ${days} days ago`}
-                  <span>·</span>
-                  <button type="button" onClick={() => onUnit(it.id)}
-                    className="text-xs font-semibold text-muted hover:text-main underline decoration-dotted underline-offset-[3px] cursor-pointer">
-                    Switch unit
-                  </button>
-                </div>
+
+                {isChecking ? (
+                  <div className="hidden sm:inline-flex items-center gap-1.5 shrink-0">
+                    <input
+                      ref={actualRef}
+                      value={checking.actual}
+                      inputMode="decimal"
+                      aria-label={`${it.name} actual count`}
+                      onChange={e => onChangeActual(e.target.value)}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter') { e.preventDefault(); onCommitCheck(it) }
+                        else if (e.key === 'Escape') { e.preventDefault(); onCancelCheck() }
+                      }}
+                      className="w-[74px] text-right font-display font-bold text-[17px] tabular-nums bg-card border-[1.5px] border-gold-400 rounded-[9px] px-2 py-1 text-main focus:outline-none"
+                    />
+                    <span className="text-[12.5px] font-bold text-muted">{it.unit}</span>
+                    <button type="button" onClick={() => onCommitCheck(it)} disabled={!validNum}
+                      className={'min-h-[36px] px-3 rounded-[9px] text-[13px] font-bold text-white cursor-pointer disabled:opacity-45 ' + (diff !== 0 ? 'bg-ink-900' : 'bg-emerald-700')}>
+                      ✓ Confirm
+                    </button>
+                    <button type="button" onClick={onCancelCheck} aria-label="Cancel"
+                      className="w-[34px] h-[36px] grid place-items-center rounded-[9px] border border-soft bg-card text-muted hover:text-main cursor-pointer">
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <div className="text-right font-display font-bold text-[16.5px] tabular-nums text-main whitespace-nowrap">
+                      {fmtQty(it.quantity)}<small className="font-sans text-[12.5px] font-semibold text-muted ml-0.5">{it.unit}</small>
+                    </div>
+                    <button type="button" onClick={() => onStartCheck(it)}
+                      className={'min-h-[40px] sm:min-h-[36px] px-3.5 sm:px-3 rounded-[10px] sm:rounded-[9px] text-[13px] font-semibold cursor-pointer whitespace-nowrap transition-colors ' + btnCls}>
+                      {days === 0 ? '✓ Checked' : 'Check'}
+                    </button>
+                  </div>
+                )}
               </div>
 
-              {isChecking ? (
-                <div className="inline-flex items-center gap-1.5 shrink-0">
+              {isChecking && (
+                <div className="sm:hidden mt-2.5 flex items-center gap-1.5">
+                  <button type="button" aria-label="Decrease by 1"
+                    onClick={() => {
+                      const cur = num(checking.actual)
+                      const next = Math.max(0, Math.round(((Number.isNaN(cur) ? 0 : cur) - 1) * 100) / 100)
+                      onChangeActual(fmtQty(next))
+                    }}
+                    className="w-[40px] h-[42px] rounded-[10px] border border-soft bg-card text-lg font-bold text-main shrink-0 cursor-pointer">
+                    −
+                  </button>
                   <input
-                    ref={actualRef}
                     value={checking.actual}
                     inputMode="decimal"
                     aria-label={`${it.name} actual count`}
@@ -625,27 +679,24 @@ function Shelf({
                       if (e.key === 'Enter') { e.preventDefault(); onCommitCheck(it) }
                       else if (e.key === 'Escape') { e.preventDefault(); onCancelCheck() }
                     }}
-                    className="w-[74px] text-right font-display font-bold text-[17px] tabular-nums bg-card border-[1.5px] border-gold-400 rounded-[9px] px-2 py-1 text-main focus:outline-none"
+                    className="w-[72px] h-[42px] text-center font-display font-bold text-[17px] tabular-nums bg-card border-[1.5px] border-gold-400 rounded-[10px] text-main focus:outline-none"
                   />
-                  <span className="text-[12.5px] font-bold text-muted">{it.unit}</span>
+                  <button type="button" aria-label="Increase by 1"
+                    onClick={() => {
+                      const cur = num(checking.actual)
+                      const next = Math.max(0, Math.round(((Number.isNaN(cur) ? 0 : cur) + 1) * 100) / 100)
+                      onChangeActual(fmtQty(next))
+                    }}
+                    className="w-[40px] h-[42px] rounded-[10px] border border-soft bg-card text-lg font-bold text-main shrink-0 cursor-pointer">
+                    +
+                  </button>
                   <button type="button" onClick={() => onCommitCheck(it)} disabled={!validNum}
-                    className={'min-h-[36px] px-3 rounded-[9px] text-[13px] font-bold text-white cursor-pointer disabled:opacity-45 ' + (diff !== 0 ? 'bg-ink-900' : 'bg-emerald-700')}>
-                    <span className="sm:hidden">✓</span>
-                    <span className="hidden sm:inline">✓ Confirm</span>
+                    className={'flex-1 h-[42px] rounded-[10px] text-[13.5px] font-bold text-white cursor-pointer disabled:opacity-45 ' + (diff !== 0 ? 'bg-ink-900' : 'bg-emerald-700')}>
+                    ✓ Confirm
                   </button>
                   <button type="button" onClick={onCancelCheck} aria-label="Cancel"
-                    className="w-[34px] h-[36px] grid place-items-center rounded-[9px] border border-soft bg-card text-muted hover:text-main cursor-pointer">
+                    className="w-[40px] h-[42px] grid place-items-center rounded-[10px] border border-soft bg-card text-muted shrink-0 cursor-pointer">
                     <X className="w-4 h-4" />
-                  </button>
-                </div>
-              ) : (
-                <div className="flex items-center gap-2.5 shrink-0">
-                  <div className="text-right font-display font-bold text-[16.5px] tabular-nums text-main whitespace-nowrap">
-                    {fmtQty(it.quantity)}<small className="font-sans text-[12.5px] font-semibold text-muted ml-0.5">{it.unit}</small>
-                  </div>
-                  <button type="button" onClick={() => onStartCheck(it)}
-                    className={'min-h-[36px] px-3 rounded-[9px] text-[13px] font-semibold cursor-pointer whitespace-nowrap transition-colors ' + btnCls}>
-                    {days === 0 ? '✓ Checked' : 'Check'}
                   </button>
                 </div>
               )}
@@ -705,31 +756,61 @@ function StockInLog({ lines, loaded, nameOf, onFix, onPutBack }: {
                 {peso(ls.filter(l => !l.removed_at).reduce((a, l) => a + l.total, 0))}
               </b>
             </div>
-            {ls.map(l => (
-              <div key={l.id} className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-2.5 items-center px-4 py-2.5 bg-card border-t border-soft">
-                <div className={'min-w-0 ' + (l.removed_at ? 'opacity-40 line-through' : '')}>
-                  <div className="font-bold text-[14.5px] truncate">{nameOf(l.item_id) || '…'}</div>
-                  <div className="text-xs text-muted tabular-nums">{fmtQty(l.amount)} {l.unit}</div>
+            {ls.map(l => {
+              const per = Math.round(l.total / l.amount * 100) / 100
+              return (
+                <div key={l.id} className="px-3 sm:px-4 py-2.5 bg-card border-t border-soft">
+                  {/* Mobile 2-line row */}
+                  <div className="sm:hidden">
+                    <div className={'flex justify-between items-baseline gap-2 font-bold text-[14.5px] ' + (l.removed_at ? 'opacity-40 line-through' : '')}>
+                      <span>{nameOf(l.item_id) || '…'}</span>
+                      <span className="tabular-nums shrink-0">{peso(l.total)}</span>
+                    </div>
+                    <div className="flex justify-between items-center gap-2 mt-1">
+                      <span className={'text-xs text-muted tabular-nums ' + (l.removed_at ? 'opacity-40 line-through' : '')}>
+                        {fmtQty(l.amount)} {l.unit} · {peso(per)}/{l.unit === 'kg' ? 'kg' : 'pc'}
+                      </span>
+                      {l.removed_at ? (
+                        <button onClick={() => onPutBack(l)}
+                          className="px-2.5 py-1 rounded-lg border border-gold-400/50 bg-gold-100/60 text-gold-800 text-xs font-bold cursor-pointer">
+                          Put back
+                        </button>
+                      ) : (
+                        <button onClick={() => { if (!l.id.startsWith('tmp-')) onFix(l.id) }}
+                          className="px-2.5 py-1 rounded-lg border border-soft bg-page text-main text-xs font-semibold cursor-pointer">
+                          Edit
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Desktop 3-column row */}
+                  <div className="hidden sm:grid grid-cols-[minmax(0,1fr)_auto_auto] gap-2.5 items-center">
+                    <div className={'min-w-0 ' + (l.removed_at ? 'opacity-40 line-through' : '')}>
+                      <div className="font-bold text-[14.5px] truncate">{nameOf(l.item_id) || '…'}</div>
+                      <div className="text-xs text-muted tabular-nums">{fmtQty(l.amount)} {l.unit}</div>
+                    </div>
+                    <div className={'flex gap-3 items-baseline tabular-nums ' + (l.removed_at ? 'opacity-40 line-through' : '')}>
+                      <span className="text-muted font-semibold text-[12.5px] text-right">
+                        {peso(per)}/{l.unit === 'kg' ? 'kg' : 'pc'}
+                      </span>
+                      <span className="font-bold text-[14.5px] min-w-[64px] text-right">{peso(l.total)}</span>
+                    </div>
+                    {l.removed_at ? (
+                      <button onClick={() => onPutBack(l)}
+                        className="px-2.5 py-1.5 rounded-lg border border-gold-400/50 bg-gold-100/60 text-gold-800 text-xs font-bold cursor-pointer">
+                        Put back
+                      </button>
+                    ) : (
+                      <button onClick={() => { if (!l.id.startsWith('tmp-')) onFix(l.id) }}
+                        className="px-2.5 py-1.5 rounded-lg border border-soft bg-page hover:border-gold-400 hover:bg-card text-main text-xs font-semibold cursor-pointer">
+                        Edit
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div className={'flex gap-3 items-baseline tabular-nums ' + (l.removed_at ? 'opacity-40 line-through' : '')}>
-                  <span className="text-muted font-semibold text-[12.5px] text-right">
-                    {peso(Math.round(l.total / l.amount * 100) / 100)}/{l.unit === 'kg' ? 'kg' : 'pc'}
-                  </span>
-                  <span className="font-bold text-[14.5px] min-w-[64px] text-right">{peso(l.total)}</span>
-                </div>
-                {l.removed_at ? (
-                  <button onClick={() => onPutBack(l)}
-                    className="px-2.5 py-1.5 rounded-lg border border-gold-400/50 bg-gold-100/60 text-gold-800 text-xs font-bold cursor-pointer">
-                    Put back
-                  </button>
-                ) : (
-                  <button onClick={() => { if (!l.id.startsWith('tmp-')) onFix(l.id) }}
-                    className="px-2.5 py-1.5 rounded-lg border border-soft bg-page hover:border-gold-400 hover:bg-card text-main text-xs font-semibold cursor-pointer">
-                    Edit
-                  </button>
-                )}
-              </div>
-            ))}
+              )
+            })}
           </div>
         )
       })}
@@ -793,13 +874,13 @@ function ReceiptDrawer({
   const isPast = day !== today()
 
   return createPortal(
-    <div className="fixed inset-0 z-50 bg-ink-900/45 flex justify-end animate-[inv-fade_.18s_ease]"
+    <div className="fixed inset-0 z-50 bg-ink-900/45 flex items-end sm:items-stretch sm:justify-end animate-[inv-fade_.18s_ease]"
       onPointerDown={e => {
         if (e.target !== e.currentTarget) return
         if (isDirty) setBackdropHint(true)
         else onClose()
       }}>
-      <div role="dialog" aria-label="Stock in receipt" className="w-full max-w-[470px] bg-card h-full flex flex-col shadow-sheet font-sans text-main">
+      <div role="dialog" aria-label="Stock in receipt" className="w-full max-w-[470px] bg-card rounded-t-[22px] sm:rounded-none max-h-[92dvh] sm:max-h-full h-auto sm:h-full overflow-hidden flex flex-col shadow-sheet font-sans text-main">
         <div className="bg-ink-900 text-chrome-text px-4 py-3 flex items-center gap-2.5">
           <h3 className="font-display font-bold text-[15.5px]">{book === 'kitchen' ? 'Kitchen' : 'Hotel'} Receipt</h3>
           <label className={'ml-auto inline-flex items-center gap-1.5 rounded-[9px] px-2.5 py-1 text-xs border ' + (
@@ -895,7 +976,7 @@ function ReceiptDrawer({
                   )}
                 </div>
 
-                <div className="grid grid-cols-[1fr_auto_0.9fr] gap-2 items-end">
+                <div className="grid grid-cols-2 sm:grid-cols-[1fr_auto_0.9fr] gap-2 items-end">
                   <div>
                     <label className="block text-xs font-bold text-muted mb-1">Total spent</label>
                     <div className="relative">
@@ -904,7 +985,7 @@ function ReceiptDrawer({
                         onChange={e => set(k, { total: e.target.value })} />
                     </div>
                   </div>
-                  <div>
+                  <div className="hidden sm:block">
                     <label className="block text-xs font-bold text-muted mb-1">Unit</label>
                     <UnitSeg unit={r.unit} onPick={u => set(k, { unit: u })} />
                   </div>
@@ -915,11 +996,16 @@ function ReceiptDrawer({
                   </div>
                 </div>
 
-                {per !== null && (
-                  <div className="text-right mt-2 text-[13px] text-muted tabular-nums">
-                    <b className="text-main">{peso(per)}</b> per {r.unit === 'kg' ? 'kilo' : 'piece'}
+                <div className="flex items-center justify-between gap-2 mt-2">
+                  <div className="sm:hidden">
+                    <UnitSeg unit={r.unit} onPick={u => set(k, { unit: u })} />
                   </div>
-                )}
+                  {per !== null && (
+                    <div className="ml-auto text-[13px] text-muted tabular-nums">
+                      <b className="text-main">{peso(per)}</b> per {r.unit === 'kg' ? 'kilo' : 'piece'}
+                    </div>
+                  )}
+                </div>
 
                 {suspicious && (
                   <div className="mt-2 p-2 rounded-[9px] bg-gold-100 text-gold-800 text-xs font-semibold flex items-center justify-between gap-2">
@@ -984,9 +1070,9 @@ function FixDrawer({ line, name, onClose, onDone, onRemove }: {
   }, [onClose])
 
   return createPortal(
-    <div className="fixed inset-0 z-50 bg-ink-900/45 flex justify-end animate-[inv-fade_.18s_ease]"
+    <div className="fixed inset-0 z-50 bg-ink-900/45 flex items-end sm:items-stretch sm:justify-end animate-[inv-fade_.18s_ease]"
       onPointerDown={e => { if (e.target === e.currentTarget) onClose() }}>
-      <div role="dialog" aria-label={`Edit ${name}`} className="w-full max-w-[470px] bg-card h-full flex flex-col shadow-sheet font-sans text-main">
+      <div role="dialog" aria-label={`Edit ${name}`} className="w-full max-w-[470px] bg-card rounded-t-[22px] sm:rounded-none max-h-[92dvh] sm:max-h-full h-auto sm:h-full overflow-hidden flex flex-col shadow-sheet font-sans text-main">
         <div className="bg-ink-900 text-chrome-text px-4 py-3 flex items-center justify-between gap-2">
           <h3 className="font-display font-bold text-[15.5px] truncate">Edit: {name}</h3>
           <button type="button" onClick={onClose}
@@ -1001,7 +1087,7 @@ function FixDrawer({ line, name, onClose, onDone, onRemove }: {
               <label className="block text-xs font-bold text-muted mb-1">Bought on</label>
               <input type="date" value={f.bought_on} max={today()} onChange={e => e.target.value && setF(x => ({ ...x, bought_on: e.target.value }))} className={inputCls} />
             </div>
-            <div className="grid grid-cols-[1fr_auto_0.9fr] gap-2 items-end">
+            <div className="grid grid-cols-2 sm:grid-cols-[1fr_auto_0.9fr] gap-2 items-end">
               <div>
                 <label className="block text-xs font-bold text-muted mb-1">Total spent</label>
                 <div className="relative">
@@ -1010,7 +1096,7 @@ function FixDrawer({ line, name, onClose, onDone, onRemove }: {
                     onChange={e => setF(x => ({ ...x, total: e.target.value }))} />
                 </div>
               </div>
-              <div>
+              <div className="hidden sm:block">
                 <label className="block text-xs font-bold text-muted mb-1">Unit</label>
                 <UnitSeg unit={f.unit} onPick={u => setF(x => ({ ...x, unit: u }))} />
               </div>
@@ -1020,11 +1106,16 @@ function FixDrawer({ line, name, onClose, onDone, onRemove }: {
                   onChange={e => setF(x => ({ ...x, amount: e.target.value }))} />
               </div>
             </div>
-            {ok && (
-              <div className="text-right text-[13px] text-muted tabular-nums">
-                <b className="text-main">{peso(Math.round((num(f.total) / num(f.amount)) * 100) / 100)}</b> per {f.unit === 'kg' ? 'kilo' : 'piece'}
+            <div className="flex items-center justify-between gap-2">
+              <div className="sm:hidden">
+                <UnitSeg unit={f.unit} onPick={u => setF(x => ({ ...x, unit: u }))} />
               </div>
-            )}
+              {ok && (
+                <div className="ml-auto text-[13px] text-muted tabular-nums">
+                  <b className="text-main">{peso(Math.round((num(f.total) / num(f.amount)) * 100) / 100)}</b> per {f.unit === 'kg' ? 'kilo' : 'piece'}
+                </div>
+              )}
+            </div>
           </div>
 
           {confirmRemove && (
