@@ -175,12 +175,13 @@ const restaurantRoute = createRoute({
   component: lazyRouteComponent(() => import('./components/RestaurantTab'), 'RestaurantTab')
 })
 
-// The kitchen's own screen: the Restaurant tab's second sub-tab. Orders reach the cook
-// here instead of on a printed slip (Sebastian, 2026-10-04).
+// Kitchen disabled for now; redirect /restaurant/kitchen back to /restaurant.
 const kitchenRoute = createRoute({
   getParentRoute: () => dashboardRoute,
   path: '/restaurant/kitchen',
-  component: lazyRouteComponent(() => import('./components/KitchenTab'), 'KitchenTab')
+  beforeLoad: () => {
+    throw redirect({ to: '/restaurant' })
+  }
 })
 
 // Where the restaurant changes its own dishes and prices (Sebastian, 2026-10-09).
