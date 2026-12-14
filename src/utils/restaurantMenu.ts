@@ -121,7 +121,6 @@ export async function getMenu(): Promise<MenuCategory[]> {
               note: i.note ? String(i.note) : undefined,
             })),
         }))
-        .filter(c => c.items.length > 0)
       if (menu.length > 0) return menu
     }
   } catch (err) {
