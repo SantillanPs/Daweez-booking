@@ -4,7 +4,7 @@ import { Tab } from '../../types/tab'
 import { PaymentRecord } from '../../types/booking'
 import { settleTab } from '../../utils/tabs'
 import { slipNumber } from '../../utils/orderSlips'
-import { PAYMENT_METHODS, methodNeedsReference, paymentKind } from '../../utils/paymentMethod'
+import { PAYMENT_METHODS, methodNeedsReference, paymentKind, referencePlaceholder } from '../../utils/paymentMethod'
 import { showToast } from '../../utils/toast'
 
 import { peso } from '../../utils/helpers'
@@ -89,7 +89,7 @@ export function TabSettlePanel({ tab, total, onSettled, quiet = false, ready, di
           <input
             value={reference}
             onChange={e => setReference(e.target.value)}
-            placeholder="From the guest's phone"
+            placeholder={referencePlaceholder(method)}
             className="w-full h-11 mt-1 bg-card border border-soft text-main px-3 rounded-lg text-[13px] focus:outline-none focus:border-gold-500"
           />
         </label>

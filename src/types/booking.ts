@@ -222,6 +222,8 @@ export interface PaymentRecord {
   // Written in Cash Flow's "Write money in" rather than on the bill or at the till (#19, 2026-10-30):
   // an old booking's payment or a restaurant sale logged by hand. Money in marks it with a pen.
   by_hand?: boolean
+  /** Catering payment logged in Cash Flow (standalone or linked to a booking). */
+  catering?: boolean
   // Pesos the front desk took off a diner's order slip before taking the money (Sebastian,
   // 2026-10-24). `amount` is what was paid; the slip's lines keep their own prices.
   discount?: number

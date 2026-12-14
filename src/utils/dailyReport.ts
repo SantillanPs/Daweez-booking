@@ -69,6 +69,8 @@ export interface MoneyInLine extends DailyReportLine {
   cancelled?: string
   /** Written by hand in Cash Flow (`PaymentRecord.by_hand`), so the line carries a pen. */
   hand?: boolean
+  /** Catering payment (`PaymentRecord.catering`). */
+  catering?: boolean
   /** The GCash or bank reference number. */
   reference?: string
 }
@@ -239,7 +241,7 @@ function gatherPayments(bookings: Booking[], tabs: Tab[], rooms: Room[], venues:
           day, rooms: room === null ? [] : [room], place: venue, who: guestLabel(booking), slip: false,
           purpose: record.purpose, method: paymentMethodLabel(record.method), paidAt: record.paid_at || '', reference: record.reference,
           receipt: record.receipt_number, amount: record.amount, bookingId: booking.id, recordId: record.id,
-          bill: groupOf(booking, bookings)[0]?.invoice_number || booking.invoice_number, cancelled, hand: record.by_hand,
+          bill: groupOf(booking, bookings)[0]?.invoice_number || booking.invoice_number, cancelled, hand: record.by_hand, catering: !!record.catering,
         })
       })
   })
@@ -250,7 +252,7 @@ function gatherPayments(bookings: Booking[], tabs: Tab[], rooms: Room[], venues:
         const day = hotelDay(record.paid_at)
         if (!day) return
         payments.set('t:' + tab.id + ':' + (record.receipt_number || record.id), {
-          day, rooms: [], place: slipNumber(tab), who: tableName(tab), slip: true, purpose: record.purpose, hand: record.by_hand,
+          day, rooms: [], place: slipNumber(tab), who: tableName(tab), slip: true, purpose: record.purpose, hand: record.by_hand, catering: !!record.catering,
           method: paymentMethodLabel(record.method), paidAt: record.paid_at || '', receipt: record.receipt_number, reference: record.reference,
           amount: record.amount, tabId: tab.id, recordId: record.id,
         })
@@ -262,12 +264,16 @@ function gatherPayments(bookings: Booking[], tabs: Tab[], rooms: Room[], venues:
 
 function toLine(payment: Payment): MoneyInLine {
   const place = roomList(payment.rooms) || payment.place
+  const parts = [payment.who, place, payment.method].filter(Boolean)
+  if (payment.catering && !parts.some(p => p.toLowerCase().includes('catering'))) {
+    parts.splice(1, 0, 'Catering')
+  }
   return {
     who: payment.who, place, slip: payment.slip, purpose: payment.purpose, method: payment.method,
     paidAt: payment.paidAt, receipt: payment.receipt, reference: payment.reference, amount: payment.amount,
     bookingId: payment.bookingId, bill: payment.bill, tabId: payment.tabId, recordId: payment.recordId,
-    cancelled: payment.cancelled, hand: payment.hand,
-    label: [payment.who, place, payment.method].filter(Boolean).join(' · '),
+    cancelled: payment.cancelled, hand: payment.hand, catering: payment.catering,
+    label: parts.join(' · '),
   }
 }
 

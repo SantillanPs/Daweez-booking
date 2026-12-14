@@ -395,14 +395,15 @@ export async function settleTab(input: {
  * the database like any slip, opens its receipt from Money in and counts in the Earnings report.
  * Built here so the screen can show it at once; `saveHandSale` writes it.
  */
-export function handSale(input: { note: string; amount: number; method: string; reference?: string; paidAt: string; plain?: boolean }): { tab: Tab; line: TabLine | null } {
+export function handSale(input: { note: string; amount: number; method: string; reference?: string; paidAt: string; plain?: boolean; catering?: boolean }): { tab: Tab; line: TabLine | null } {
   const amount = money(input.amount)
   const record: PaymentRecord = {
     id: randomUUID(), amount, method: input.method, reference: input.reference?.trim() || undefined,
-    paid_at: input.paidAt, purpose: input.plain ? undefined : input.note.trim() || undefined, by_hand: true,
+    paid_at: input.paidAt, purpose: input.plain && !input.catering ? undefined : input.note.trim() || undefined, by_hand: true,
+    ...(input.catering ? { catering: true } : {}),
   }
   const tab: Tab = {
-    id: randomUUID(), label: input.plain ? input.note.trim() || 'Money in' : 'Restaurant', status: 'closed',
+    id: randomUUID(), label: input.catering ? 'Catering' : input.plain ? input.note.trim() || 'Money in' : 'Restaurant', status: 'closed',
     opened_at: input.paidAt, closed_at: input.paidAt, billed_at: input.paidAt, paid_at: input.paidAt,
     created_at: input.paidAt, payment_records: [record],
   }
@@ -412,7 +413,7 @@ export function handSale(input: { note: string; amount: number; method: string; 
   } as TabLine
   // Money in linked to nothing (Sebastian, 2026-10-30: "if there isn't a booking for a payment, it should just be a
   // normal payment") is the same paid slip with no line on it: no OS number, nothing in the restaurant's sales.
-  return { tab, line: input.plain ? null : line }
+  return { tab, line: input.plain || input.catering ? null : line }
 }
 
 /**

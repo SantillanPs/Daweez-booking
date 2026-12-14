@@ -1,5 +1,5 @@
 import { CSSProperties, FormEvent, ReactNode, createElement, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUp, Banknote, BanknoteX, BedDouble, Check, Coins, FileText, Landmark, Smartphone, ChevronDown, Droplet, Fuel, HandCoins, House, Loader2, PenLine, Pencil, Plus, Receipt, Search, ShoppingBasket, Trees, Users, UtensilsCrossed, Wrench, X, Zap, type LucideIcon } from 'lucide-react'
+import { ArrowUp, Banknote, BedDouble, Check, ChefHat, Coins, FileText, Landmark, Smartphone, ChevronDown, Droplet, Fuel, HandCoins, House, Loader2, PenLine, Pencil, Plus, Receipt, Search, ShoppingBasket, Trees, Users, UtensilsCrossed, Wrench, X, Zap, type LucideIcon } from 'lucide-react'
 import { Expense, ExpenseCategory, Handover } from '../../types/expense'
 import { CountPeso } from '../CountPeso'
 import { NewTag } from '../NewMark'
@@ -8,7 +8,7 @@ import { PaymentEdit } from './PaymentEdit'
 import { ExpenseEdit, OutsideSwitch, type ExpenseChange } from './ExpenseEdit'
 import type { PaymentPatch } from '../walk-in/bookingPayment'
 import { DailyReport, MoneyInLine, forwardedLabel, openKey } from '../../utils/dailyReport'
-import { PAYMENT_METHODS, PaymentKind, methodNeedsReference, paymentKind } from '../../utils/paymentMethod'
+import { PAYMENT_METHODS, PaymentKind, methodNeedsReference, paymentKind, referencePlaceholder } from '../../utils/paymentMethod'
 import { peso } from '../../utils/helpers'
 
 
@@ -103,8 +103,8 @@ export interface BillChoice {
 }
 
 export interface MoneyInInput {
-  /** Restaurant, a booking, or plain: money in linked to nothing. */
-  kind: 'restaurant' | 'booking' | 'plain'
+  /** Restaurant, catering, a booking, or plain: money in linked to nothing. */
+  kind: 'restaurant' | 'booking' | 'catering' | 'plain'
   /** The bill's first booking, for a booking's payment. */
   billId?: string
   note: string
@@ -155,8 +155,8 @@ function ExpenseLine({ expense, inGroup, edit, catFirst }: {
   const beside = catFirst ? note : { text: note.text && name, cls: '' }
   // Paid from outside the hotel: said on the line, since it is the one expense the cash on hand keeps.
   const outside = (after: boolean) => expense.not_from_cash && (
-    <span title="Not taken from the cash on hand" className={'inline-grid place-items-center align-[-3px] w-5 h-5 rounded-md bg-gold-100 text-gold-800' + (after ? ' ml-1.5' : '')}>
-      <BanknoteX aria-label="Not taken from the cash on hand" className="w-3 h-3" />
+    <span title="Not taken from the cash on hand" className={'inline-flex items-center px-1.5 py-px rounded-full bg-gold-100 text-gold-800 text-[10px] font-bold whitespace-nowrap' + (after ? ' ml-1.5' : '')}>
+      Not from cash
     </span>
   )
   return (
@@ -174,7 +174,7 @@ function ExpenseLine({ expense, inGroup, edit, catFirst }: {
             <span className="mi-who min-w-0 truncate text-[12.5px] font-medium text-ink-600"><span className={beside.cls}>{beside.text}</span>{outside(!!beside.text)}</span>
           </>
         )}
-        <span key={expense.amount} className={AMOUNT + ' text-right text-danger-600 ' + (inGroup ? 'text-[14px]' : 'text-[15px]') + (fresh ? ' [animation:bp-ready_.45s_cubic-bezier(.34,1.56,.64,1)]' : '')}>{peso(expense.amount)}</span>
+        <span key={expense.amount} className={AMOUNT + ' text-right ' + (expense.not_from_cash ? 'text-muted ' : 'text-danger-600 ') + (inGroup ? 'text-[14px]' : 'text-[15px]') + (fresh ? ' [animation:bp-ready_.45s_cubic-bezier(.34,1.56,.64,1)]' : '')}>{peso(expense.amount)}</span>
         <span className="flex justify-end">
           <button type="button" data-pay-pen aria-label={'Edit this expense, ' + peso(expense.amount)} aria-expanded={editing}
             onClick={e => { e.stopPropagation(); edit.onEdit(editing ? null : key) }}
@@ -329,6 +329,7 @@ function ExpenseBlank({ categories, another, pastDay, onAdd, onDraft }: {
   const [outside, setOutside] = useState(false)
   const [tried, setTried] = useState(false)
   const line = useRef<HTMLDivElement>(null)
+  const busyOut = useRef(false)
   const noteRef = useRef<HTMLInputElement>(null)
   const amountRef = useRef<HTMLInputElement>(null)
 
@@ -348,13 +349,17 @@ function ExpenseBlank({ categories, another, pastDay, onAdd, onDraft }: {
   const shut = () => { setOpen(false); setPicking(false); setTried(false) }
   const write = (e: FormEvent) => {
     e.preventDefault()
+    if (busyOut.current) return
     setTried(true)
     if (!categoryId || value <= 0) return
+    busyOut.current = true
     const kept = { categoryId, notes, amount, outside }
     setCategoryId(''); setNotes(''); setAmount(''); setOutside(false); setTried(false); setPicking(true)
-    onAdd({ amount: value, categoryId: kept.categoryId, notes: kept.notes.trim() || undefined, notFromCash: kept.outside }).catch(() => {
-      setCategoryId(kept.categoryId); setNotes(kept.notes); setAmount(kept.amount); setOutside(kept.outside); setPicking(false)
-    })
+    onAdd({ amount: value, categoryId: kept.categoryId, notes: kept.notes.trim() || undefined, notFromCash: kept.outside })
+      .catch(() => {
+        setCategoryId(kept.categoryId); setNotes(kept.notes); setAmount(kept.amount); setOutside(kept.outside); setPicking(false)
+      })
+      .finally(() => { busyOut.current = false })
   }
   const typeAmount = (raw: string) => {
     let s = raw.replace(/[^0-9.]/g, '')
@@ -430,7 +435,7 @@ const OPT = 'bp-row flex items-center gap-2.5 w-full min-h-[44px] px-2.5 rounded
 function MoneyInBlank({ bills, pastDay, onAddIn }: { bills: BillChoice[]; pastDay?: string; onAddIn: DayMoneyProps['onAddIn'] }) {
   const [open, setOpen] = useState(false)
   const [pop, setPop] = useState<'kind' | 'bill' | null>(null)
-  const [kind, setKind] = useState<'restaurant' | 'booking' | null>(null)
+  const [kind, setKind] = useState<'restaurant' | 'booking' | 'catering' | null>(null)
   const [billId, setBillId] = useState('')
   const [find, setFind] = useState('')
   const [note, setNote] = useState('')
@@ -439,6 +444,7 @@ function MoneyInBlank({ bills, pastDay, onAddIn }: { bills: BillChoice[]; pastDa
   const [reference, setReference] = useState('')
   const [tried, setTried] = useState(false)
   const line = useRef<HTMLDivElement>(null)
+  const busyIn = useRef(false)
   const noteRef = useRef<HTMLInputElement>(null)
   const amountRef = useRef<HTMLInputElement>(null)
 
@@ -458,20 +464,24 @@ function MoneyInBlank({ bills, pastDay, onAddIn }: { bills: BillChoice[]; pastDa
   const hits = bills.filter(b => (b.who + ' ' + b.place + ' ' + b.bill).toLowerCase().includes(term)).slice(0, 8)
 
   const shut = () => { setOpen(false); setPop(null); setTried(false) }
-  const pickKind = (k: 'restaurant' | 'booking' | null) => {
+  const pickKind = (k: 'restaurant' | 'booking' | 'catering' | null) => {
     setKind(k)
     if (k === 'booking') { setFind(''); setPop('bill') } else { setBillId(''); setPop(null); setTimeout(() => noteRef.current?.focus()) }
   }
   const write = (e: FormEvent) => {
     e.preventDefault()
+    if (busyIn.current) return
     setTried(true)
     if ((kind === 'booking' && !bill) || value <= 0 || (needsRef && !reference.trim())) return
+    busyIn.current = true
     const kept = { kind, billId, note, amount, method, reference }
     setKind(null); setBillId(''); setNote(''); setAmount(''); setReference(''); setTried(false); setPop(null)
     setTimeout(() => noteRef.current?.focus())
-    onAddIn({ kind: kept.kind || 'plain', billId: kept.billId || undefined, note: kept.note.trim(), amount: value, method: kept.method, reference: needsRef ? kept.reference.trim() : undefined }).catch(() => {
-      setKind(kept.kind); setBillId(kept.billId); setNote(kept.note); setAmount(kept.amount); setMethod(kept.method); setReference(kept.reference); setPop(null)
-    })
+    onAddIn({ kind: kept.kind || 'plain', billId: kept.billId || undefined, note: kept.note.trim(), amount: value, method: kept.method, reference: needsRef ? kept.reference.trim() : undefined })
+      .catch(() => {
+        setKind(kept.kind); setBillId(kept.billId); setNote(kept.note); setAmount(kept.amount); setMethod(kept.method); setReference(kept.reference); setPop(null)
+      })
+      .finally(() => { busyIn.current = false })
   }
   const typeAmount = (raw: string) => {
     let s = raw.replace(/[^0-9.]/g, '')
@@ -489,16 +499,29 @@ function MoneyInBlank({ bills, pastDay, onAddIn }: { bills: BillChoice[]; pastDa
     )
   }
 
-  const word = kind === 'restaurant' ? 'Restaurant' : kind === 'booking' ? (bill ? bill.who : 'Which booking?') : 'Link'
-  const set = kind === 'restaurant' || !!bill
+  const word = kind === 'restaurant' ? 'Restaurant' : kind === 'catering' ? 'Catering' : kind === 'booking' ? (bill ? bill.who : 'Which booking?') : 'Link'
+  const set = kind === 'restaurant' || kind === 'catering' || !!bill
 
   return (
     <div ref={line} className="relative mt-1 pt-1 pb-0.5 [animation:bp-slide_.25s_cubic-bezier(.16,1,.3,1)]"
       onKeyDown={e => { if (e.key === 'Escape') { if (pop) setPop(null); else shut() } }}>
-      {kind === 'booking' && bill && (
+      {(kind === 'booking' || kind === 'catering') && bill && (
         <div key={bill.id} className="flex items-center gap-1.5 mb-1 [animation:bp-slide_.25s_cubic-bezier(.16,1,.3,1)]">
+          {kind === 'catering' && <span className="text-[11px] font-bold text-main">{bill.who}</span>}
           <span className="px-1.5 rounded-md bg-paper-100 text-[10.5px] font-extrabold text-main">{bill.place}</span>
           <span className="px-1 rounded-md border border-paper-200 font-mono text-[10.5px] font-semibold text-muted">{bill.bill}</span>
+          {kind === 'catering' && (
+            <button type="button" onClick={() => setBillId('')} aria-label="Unlink booking" className="text-[11px] font-bold text-muted hover:text-main cursor-pointer">×</button>
+          )}
+        </div>
+      )}
+      {kind === 'catering' && !bill && (
+        <div className="flex items-center gap-1.5 mb-1 [animation:bp-slide_.25s_cubic-bezier(.16,1,.3,1)]">
+          <span className="px-1.5 py-px rounded-full bg-gold-100 text-gold-800 text-[10px] font-extrabold">Catering</span>
+          <button type="button" onClick={() => { setFind(''); setPop('bill') }}
+            className="text-[11px] font-bold text-gold-800 hover:text-ink-900 underline underline-offset-2 decoration-gold-300 cursor-pointer">
+            + Link booking (optional)
+          </button>
         </div>
       )}
       <form onSubmit={write} className="flex items-end gap-2">
@@ -509,7 +532,7 @@ function MoneyInBlank({ bills, pastDay, onAddIn }: { bills: BillChoice[]; pastDa
           <ChevronDown aria-hidden="true" className="w-3 h-3 shrink-0 text-gold-600 transition-transform duration-300 group-aria-expanded:rotate-180" />
         </button>
         <input ref={noteRef} value={note} onChange={e => setNote(e.target.value)} aria-label="What it was for"
-          placeholder={kind === 'booking' ? 'For, e.g. Balance' : kind ? 'e.g. Table 2 · 2 pancit, 1 coke' : 'What for, e.g. Sold old bedsheets'}
+          placeholder={kind === 'booking' ? 'For, e.g. Balance' : kind === 'catering' ? 'e.g. Buffet 40 pax' : kind ? 'e.g. Table 2 · 2 pancit, 1 coke' : 'What for, e.g. Sold old bedsheets'}
           onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); amountRef.current?.focus() } }}
           className={SLOT + ' flex-1'} />
         <label className="flex items-baseline gap-0.5 border-b-2 border-ink-900 focus-within:border-gold-400 transition-colors">
@@ -533,8 +556,8 @@ function MoneyInBlank({ bills, pastDay, onAddIn }: { bills: BillChoice[]; pastDa
           </button>
         ))}
         {needsRef && (
-          <input value={reference} onChange={e => setReference(e.target.value)} placeholder="Ref no. · e.g. 4012 3381 22" aria-label="Reference number"
-            className={SLOT + ' w-[170px] text-[16px] md:text-[12px] [animation:bp-slide_.25s_cubic-bezier(.16,1,.3,1)]'} />
+          <input value={reference} onChange={e => setReference(e.target.value)} placeholder={referencePlaceholder(method)} aria-label="Reference number"
+            className={SLOT + ' w-[210px] text-[16px] md:text-[12px] [animation:bp-slide_.25s_cubic-bezier(.16,1,.3,1)]'} />
         )}
       </div>
       {(problem || pastDay) && (
@@ -548,12 +571,16 @@ function MoneyInBlank({ bills, pastDay, onAddIn }: { bills: BillChoice[]; pastDa
             <span className="w-8 h-8 shrink-0 grid place-items-center rounded-lg bg-gold-100 text-gold-800"><UtensilsCrossed className="w-4 h-4" /></span>
             <span>Restaurant<small className="block text-[11px] font-medium text-muted">Food or drinks paid</small></span>
           </button>
-          <button type="button" style={{ '--i': 1 } as CSSProperties} onClick={() => pickKind('booking')} className={OPT}>
+          <button type="button" style={{ '--i': 1 } as CSSProperties} onClick={() => pickKind('catering')} className={OPT}>
+            <span className="w-8 h-8 shrink-0 grid place-items-center rounded-lg bg-gold-100 text-gold-800"><ChefHat className="w-4 h-4" /></span>
+            <span>Catering<small className="block text-[11px] font-medium text-muted">Standalone or linked to a booking</small></span>
+          </button>
+          <button type="button" style={{ '--i': 2 } as CSSProperties} onClick={() => pickKind('booking')} className={OPT}>
             <span className="w-8 h-8 shrink-0 grid place-items-center rounded-lg bg-paper-100 text-main"><BedDouble className="w-4 h-4" /></span>
             <span>A booking<small className="block text-[11px] font-medium text-muted">Paid on a room or venue</small></span>
           </button>
           {kind && (
-            <button type="button" style={{ '--i': 2 } as CSSProperties} onClick={() => pickKind(null)} className={OPT}>
+            <button type="button" style={{ '--i': 3 } as CSSProperties} onClick={() => pickKind(null)} className={OPT}>
               <span className="w-8 h-8 shrink-0 grid place-items-center rounded-lg bg-page text-muted"><X className="w-4 h-4" /></span>
               <span>Nothing<small className="block text-[11px] font-medium text-muted">Just money in</small></span>
             </button>
@@ -630,6 +657,7 @@ const FAINT = 'font-mono text-[10.5px] text-paper-500 whitespace-nowrap'
 
 /** What a payment leads with, who paid, and its sign. Plain money in written by hand is a slip with no number. */
 function payHead(line: MoneyInLine): { title: string; who: string; Icon: LucideIcon } {
+  if (line.slip && line.catering) return { title: line.purpose || 'Catering', who: '', Icon: ChefHat }
   if (line.slip && line.place) return { title: 'Restaurant', who: line.who, Icon: UtensilsCrossed }
   if (line.slip) return { title: line.purpose || 'Money in', who: line.who === 'Order slip' ? '' : line.who, Icon: Banknote }
   const Icon = /^Rooms? /.test(line.place) ? BedDouble : /house|exclusive/i.test(line.place) ? House : Trees
@@ -662,6 +690,7 @@ function PaymentLine({ line, loading, onOpen, inGroup, today, edit }: {
   const fresh = edit.fresh === key
   const kind = wayOf(line)
   const hand = line.hand && <PenLine aria-label="Written by hand" className="ml-1.5 inline-block align-[-1px] w-3 h-3 text-gold-600" />
+  const caterBadge = line.catering && <span className="ml-1.5 px-1.5 py-px rounded-full bg-gold-100 text-gold-800 text-[10px] font-extrabold shrink-0">Catering</span>
   // What it was for and the slip's number. Plain money in already leads with what it was for.
   const rest = [line.slip && !line.place ? '' : what, line.slip ? line.place : ''].filter(Boolean).join(' · ')
   const receipt = line.receipt && <span className={FAINT + ' ml-1.5'} title={line.receipt}>{line.receipt.slice(-3)}</span>
@@ -671,13 +700,13 @@ function PaymentLine({ line, loading, onOpen, inGroup, today, edit }: {
       <span className={FAINT}>{clock(line.paidAt)}</span>
       {inGroup ? (
         <span className="min-w-0 truncate font-semibold text-main">
-          {(line.slip ? [line.place, line.purpose].filter(Boolean).join(' · ') : what) || 'Payment'}{hand}{receipt}
+          {(line.slip ? [line.place, line.purpose].filter(Boolean).join(' · ') : what) || 'Payment'}{caterBadge}{hand}{receipt}
         </span>
       ) : (
         <>
           <span className="min-w-0 flex items-center gap-1.5 text-[14px] font-extrabold text-main">
             <head.Icon aria-hidden="true" className="w-[15px] h-[15px] shrink-0 text-muted" />
-            <span className="min-w-0 truncate">{head.title}{hand}{line.cancelled && cancelChip(line.cancelled)}</span>
+            <span className="min-w-0 truncate">{head.title}{caterBadge}{hand}{line.cancelled && cancelChip(line.cancelled)}</span>
           </span>
           <span className="mi-who min-w-0 truncate text-[12.5px] font-medium text-ink-600">
             {who.text && <span className={who.cls}>{who.text}</span>}{who.text && rest && ' · '}{rest}{receipt}
@@ -1116,7 +1145,14 @@ export function DayMoney({ report, dayExpenses, categories, onRemove, onChange, 
           <span className="font-mono">{signed(report.cashOnHand)}</span>
         </div>
         <div className="flex items-center justify-between gap-3 min-h-6">
-          <span>Total Expenses</span>
+          <span className="flex items-center gap-1.5 flex-wrap">
+            Total Expenses
+            {totalOut > cashOut && (
+              <span className="px-1.5 py-px rounded-full bg-gold-100 text-gold-800 text-[10.5px] font-semibold">
+                excludes {peso(totalOut - cashOut)} paid outside
+              </span>
+            )}
+          </span>
           <span key={cashOut} className="font-mono font-bold text-danger-600 inline-block [animation:bp-ready_.45s_cubic-bezier(.34,1.56,.64,1)]">({peso(cashOut)})</span>
         </div>
         {/* A hand-over is rare, so its line is here only on the day it happened. */}

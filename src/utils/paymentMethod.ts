@@ -63,10 +63,16 @@ export function paymentMethodLabel(method?: string): string {
   return raw || 'Cash'
 }
 
-// Only GCash and bank payments carry a reference number worth printing.
+// GCash, bank, and check payments carry a reference number worth printing.
 export function methodNeedsReference(method?: string): boolean {
   const kind = paymentKind(method)
-  return kind === 'gcash' || kind === 'bank'
+  return kind === 'gcash' || kind === 'bank' || kind === 'check'
+}
+
+export function referencePlaceholder(method?: string): string {
+  return paymentKind(method) === 'check'
+    ? 'Bank & cheque no. · e.g. LandBank 0012345'
+    : 'Ref no. · e.g. 4012 3381 22'
 }
 
 // The bank's name as it fits on paper (card k144). A statement's tick list only needs the

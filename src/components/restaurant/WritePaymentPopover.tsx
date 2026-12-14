@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { PAYMENT_METHODS, methodNeedsReference } from '../../utils/paymentMethod'
+import { PAYMENT_METHODS, methodNeedsReference, referencePlaceholder } from '../../utils/paymentMethod'
 import { peso } from '../../utils/helpers'
 
 interface WritePaymentPopoverProps {
@@ -169,7 +169,7 @@ export function WritePaymentPopover({ due, onSubmit, onClose, align = 'right' }:
           <input
             ref={refInputRef}
             type="text"
-            placeholder="Ref no. · e.g. 4012 3381"
+            placeholder={referencePlaceholder(method)}
             value={reference}
             onChange={e => { setReference(e.target.value); setMiss('') }}
             className="mt-2 w-full border-0 border-b-[1.5px] border-dashed border-gold-400 focus:border-solid bg-transparent py-0.5 font-mono text-[13px] font-semibold text-ink-900 placeholder:text-paper-500 placeholder:font-sans placeholder:font-medium focus:outline-none"

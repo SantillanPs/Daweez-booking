@@ -144,6 +144,8 @@ export interface BookingSubmitParams {
   receivedAmount: number
   /** What the payment was for — written on the bill's payment line (`NewBookingBill`). */
   formPaymentPurpose?: string
+  /** The day the payment was received (`YYYY-MM-DD`). Defaults to today when omitted. */
+  formPaymentDate?: string
   /** Charges written on the bill ("Add a charge" → Something else), put on the first room or venue. */
   formCharges?: BillCharge[]
   /**

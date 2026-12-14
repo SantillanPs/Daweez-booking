@@ -22,6 +22,8 @@ export function payOnBill(rows: Booking[], w: {
   number: string
   /** Written in Cash Flow rather than on the bill (`PaymentRecord.by_hand`). */
   byHand?: boolean
+  /** Catering payment (`PaymentRecord.catering`). */
+  catering?: boolean
 }): Booking[] {
   const led = onLead(rows)
   if (led.length === 0) return led
@@ -33,6 +35,7 @@ export function payOnBill(rows: Booking[], w: {
     prepared_by: led[0].prepared_by, receipt_number: w.number,
     ...(w.purpose ? { purpose: w.purpose } : {}),
     ...(w.byHand ? { by_hand: true } : {}),
+    ...(w.catering ? { catering: true } : {}),
   }
   const paid = Number(led[0].downpayment_paid || 0) + amount
   const balance = Math.max(0, owed - amount)

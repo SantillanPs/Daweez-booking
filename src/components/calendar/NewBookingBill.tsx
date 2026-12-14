@@ -1,7 +1,7 @@
 import React, { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Banknote, Building2, Check, ChevronDown, Clock, Coffee, Pencil, Plus, Tag, Trash2, Undo2, X } from 'lucide-react'
+import { Banknote, Building2, Check, ChevronDown, Clock, Coffee, Loader2, Pencil, Plus, Tag, Trash2, Undo2, X } from 'lucide-react'
 import { Booking, BillCharge, BreakfastPlan, Companion, EquipmentRental, EventAddons, ExclusiveLess, PartnerDeal, Room, Venue } from '../../types/booking'
 import { buildStatement, StatementLineItem, shortDate } from '../../utils/statement'
 import { dateToString, normalizeVenueId, randomUUID, addDays, parseDay, pesoWhole } from '../../utils/helpers'
@@ -70,7 +70,7 @@ const nextDay = (iso: string) => addDays(iso, 1)
 const settle = () => new Promise<void>(r => requestAnimationFrame(() => setTimeout(r)))
 const fmtDay = (iso: string) => parseDay(iso).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
 
-interface Paid { amount: number; method: string; reference: string; purpose: string }
+interface Paid { amount: number; method: string; reference: string; purpose: string; date: string }
 /** A discount or payment taken off this bill, kept struck through with its Undo until the bill closes. */
 interface Gone { key: string; kind: 'disc' | 'pay'; name: string; detail: string; amount: number; undo: () => void; pending?: boolean }
 /** Who the bill goes to instead of the guest: an agency (its deal) or an institution (a name). */
@@ -615,7 +615,7 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
       formVenueTypes: kinds,
       formExclusiveLess: Object.fromEntries(list.flatMap(([id, s]) => { const l = lessOf(id, s); return l ? [[id, l]] : [] })),
       formPaymentMethod: ed ? ed.payment_method || '' : paid?.method || '', formPaymentReference: ed ? ed.payment_reference || '' : paid?.reference || '',
-      formPaymentPlan: plan, formPaymentPurpose: paid?.purpose,
+      formPaymentPlan: plan, formPaymentPurpose: paid?.purpose, formPaymentDate: paid?.date,
       formCharges: charges,
       formRates: sameDeal ? { ...pinned, ...rates } : rates,
       // An agency's breakfast price rides on each room; none takes it off (another guest, or no agency).
@@ -715,6 +715,8 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
   const latest = useRef(handleBook)
   useEffect(() => { latest.current = handleBook })
   const [mark, setMark] = useState<'saving' | 'saved' | null>(null)
+  const [inFlight, setInFlight] = useState(0)
+  const [pendingPays, setPendingPays] = useState<(PayInput & { key: string })[]>([])
   // What the top bar's "✓ Saved" stands for: a change made after it hides it until it is saved too.
   const [markSig, setMarkSig] = useState(sig)
   const save = () => {
@@ -745,7 +747,14 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
   })
   useEffect(() => () => { clearTimeout(wait.current); void saveNow.current(); commitGone.current() }, [])
   // Money goes in behind whatever is still saving.
-  const behind = (job: () => Promise<void> | void) => { void save(); void chain(async () => { await settle(); await job() }) }
+  const behind = (job: () => Promise<void> | void) => {
+    setInFlight(n => n + 1)
+    void save()
+    void chain(async () => {
+      try { await settle(); await job() }
+      finally { setInFlight(n => Math.max(0, n - 1)) }
+    })
+  }
   const close = () => { void save(); onClose() }
   const removeDisc = (i: number) => {
     const d = given[i]
@@ -1272,7 +1281,11 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
         {floating()}
         <StatementShell label={(ed ? 'Billing statement' : 'New booking') + (to ? ' · agency' : '')} invoiceNumber={ed?.invoice_number || 'numbered when booked'} onClose={ed ? close : onClose}
           onBooking={ed && onBooking ? () => { void save(); onBooking() } : undefined}
-          status={mark && (mark === 'saving' || sig === markSig) && <span key={mark} aria-live="polite" className={'text-[11px] font-semibold bw-rise ' + (mark === 'saved' ? 'text-emerald-300' : 'text-white/60')}>{mark === 'saved' ? '✓ Saved' : 'Saving…'}</span>}
+          status={inFlight > 0 || (mark === 'saving' && sig === markSig)
+            ? <span key="saving" aria-live="polite" className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-white/80 bw-rise"><Loader2 className="w-3 h-3 animate-spin" />Saving…</span>
+            : mark === 'saved' && sig === markSig
+              ? <span key="saved" aria-live="polite" className="text-[11px] font-semibold text-emerald-300 bw-rise">✓ Saved</span>
+              : undefined}
           onPrint={ed ? () => { void save().then(settle).then(printA5) } : undefined}
           email={ed ? { kind: 'statement', number: ed.invoice_number || '', guestName: ed.guest_name, bookingId: ed.id, to: guestEmailOf(ed) } : undefined}
           paper={ed ? () => paperBox.current?.querySelector<HTMLElement>('[data-sheet]') ?? null : undefined}>
@@ -1460,18 +1473,26 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
                   <div className="relative">
                     {!discHere && addMoney}
                     {editing && desk && (
-                      <WritePayment noGut key={pays.length} sheet={sheetEl} open={writing} onOpen={o => { setWriting(o); if (o) void save() }} gone={!(due > 0)}
+                      <WritePayment noGut key={pays.length} sheet={sheetEl} open={writing} onOpen={o => { setWriting(o); if (o) void save() }} gone={!(due > 0)} paidOn={dateToString(new Date())}
                         // Deposit only until money is in, and never on a short stay; Full pay is what is still owed.
                         fills={[...(pays.length || isShort ? [] : [{ label: 'Deposit', amount: Math.round(total / 2) }]), { label: 'Full pay', amount: due }]}
-                        onPay={p => { setPaysOpen(true); behind(() => desk.onPay(p)) }} />
+                        onPay={p => {
+                          setPaysOpen(true)
+                          const key = 'pending-' + randomUUID()
+                          setPendingPays(ps => [...ps, { ...p, key }])
+                          behind(async () => {
+                            try { await desk.onPay(p) }
+                            finally { setPendingPays(ps => ps.filter(x => x.key !== key)) }
+                          })
+                        }} />
                     )}
                     {/* One payment at booking — what the guest hands over now. */}
                     {!editing && (
-                      <WritePayment noGut sheet={sheetEl} open={writing} onOpen={setWriting} gone={!!paid || !(total > 0)}
+                      <WritePayment noGut sheet={sheetEl} open={writing} onOpen={setWriting} gone={!!paid || !(total > 0)} paidOn={dateToString(new Date())}
                         fills={[{ label: 'Deposit', amount: Math.round(total / 2) }, { label: 'Full pay', amount: total }]}
-                        onPay={p => { setPaysOpen(true); setPaid({ amount: p.amount, method: p.method, reference: p.reference, purpose: p.purpose }) }} />
+                        onPay={p => { setPaysOpen(true); setPaid({ amount: p.amount, method: p.method, reference: p.reference, purpose: p.purpose, date: p.date }) }} />
                     )}
-                    {payCount === 0 && (
+                    {payCount === 0 && pendingPays.length === 0 && (
                       <div className={TOT}>
                         <Banknote aria-hidden="true" className="justify-self-center w-3 h-3 text-muted" />
                         <b className="text-[11px] font-bold text-ink-900">Paid</b>
@@ -1495,6 +1516,17 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
                   <Unfold open={paysOpen && payCount > 1}>
                     {payCount > 1 && pays.map((x, i) => payLine(x, true, i))}
                   </Unfold>
+                  {pendingPays.map(p => (
+                    <div key={p.key} className={TOT + ' ' + ONE + ' opacity-60 bw-rise'}>
+                      <Loader2 aria-hidden="true" className="justify-self-center w-3 h-3 text-gold-700 animate-spin" />
+                      <span className={STACK}>
+                        <span className={HEAD}>{p.purpose || 'Payment'}</span>
+                        <span className={FACTS}><b className={EYEBROW + ' text-gold-800'}>Saving…</b><Dot /><span>{shortWay(paymentMethodLabel(p.method))}</span></span>
+                      </span>
+                      <span className={BIG + ' text-emerald-700'}>−{pesoWhole(p.amount)}</span>
+                      <span />
+                    </div>
+                  ))}
                   {struck.filter(g => g.kind === 'pay').map(g => (
                     <GoneLine key={g.key} icon={<Banknote className="w-3 h-3" />} name={g.name} detail={g.detail} amount={'−' + pesoWhole(g.amount)} onUndo={() => unstrike(g)} />
                   ))}
@@ -1558,9 +1590,9 @@ export function NewBookingBill({ rooms, venues, bookings, allBookings, createMan
 
           {error && <p className="p-2.5 bg-danger-50 border border-danger-200 text-danger-600 text-[13px] rounded-lg bw-nope">{error}</p>}
           {!ed && (
-            <button type="button" onClick={() => { if (!saving) handleBook() }}
-              className="w-full min-h-[54px] rounded-xl bg-gold-400 hover:bg-gold-600 text-ink-900 text-[16px] font-bold cursor-pointer active:scale-[0.98] transition-[background-color,transform] bw-shine">
-              Book <span key={book} className="text-[13px] font-semibold opacity-75 inline-block bw-rise">· {book}</span>
+            <button type="button" disabled={saving} onClick={() => { if (!saving) handleBook() }}
+              className="w-full min-h-[54px] inline-flex items-center justify-center gap-2 rounded-xl bg-gold-400 hover:bg-gold-600 disabled:opacity-70 disabled:cursor-not-allowed text-ink-900 text-[16px] font-bold cursor-pointer active:scale-[0.98] transition-[background-color,transform] bw-shine">
+              {saving ? <><Loader2 className="w-4 h-4 animate-spin" />Booking…</> : <>Book <span key={book} className="text-[13px] font-semibold opacity-75 inline-block bw-rise">· {book}</span></>}
             </button>
           )}
         </StatementShell>

@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Banknote, Check, ChevronDown, Coffee, Plus, X } from 'lucide-react'
-import { Booking, BillCharge, Companion, EventAddons, PaymentRecord } from '../../types/booking'
+import { Banknote, Check, ChevronDown, Coffee, Plus, Tag, X } from 'lucide-react'
+import { AppliedDiscount, Booking, BillCharge, Companion, EventAddons, PaymentRecord } from '../../types/booking'
 import { buildStatement, StatementLineItem } from '../../utils/statement'
 import { dateToString, addDays, parseDay, shortDay, pesoWhole } from '../../utils/helpers'
 import { breakfastSellable, roomBreakfastPrice } from '../../utils/breakfast'
@@ -11,9 +11,11 @@ import { paymentMethodLabel } from '../../utils/paymentMethod'
 import { lastReceptionist, rememberReceptionist, staffNamesOf } from '../../utils/receptionists'
 import { StatementShell, BrandHeader, SectionName } from '../billing/StatementShell'
 import { StatementChargesTable } from '../billing/StatementChargesTable'
-import { ADD, AddCharge, WritePayment } from '../billing/BillDesk'
+import { ADD, AddCharge, AddMoney, WritePayment } from '../billing/BillDesk'
 import { want } from '../billing/want'
-import { BIG, Count, Dot, EYEBROW, FACTS, FOLD, GoneLine, HEAD, LINE as TOT, PayRow, RANK, STACK, Slip, Unfold } from '../billing/FixPayment'
+import { BIG, Count, Dot, EYEBROW, FACTS, FOLD, GoneLine, HEAD, KID_STACK, LINE as TOT, ONE, PALE, PART, PayRow, RANK, RemoveBin, STACK, Slip, Unfold } from '../billing/FixPayment'
+import { Floating } from './BillRoomLines'
+import { Discount, DiscountPop } from './NewBookingBill'
 import { randomUUID } from '../../utils/helpers'
 import { NationalityInput } from '../NationalityInput'
 import { CountPeso } from '../CountPeso'
@@ -31,7 +33,7 @@ export type CreateManual = (p: {
   paymentMethod?: string; downpaymentPaid?: number; balanceDue?: number
   paymentStatus?: 'unpaid' | 'downpayment' | 'paid'; paymentRecords?: Booking['payment_records']
   preparedBy?: string; breakfastIncluded?: boolean; stayHours?: number; stayHalf?: 0 | 1; groupId?: string; invoiceNumber?: string
-  eventAddons?: EventAddons; actualCheckIn?: string; actualCheckOut?: string
+  eventAddons?: EventAddons; appliedDiscount?: AppliedDiscount | AppliedDiscount[]; actualCheckIn?: string; actualCheckOut?: string
 }) => Promise<Booking>
 
 interface LogOldBillProps {
@@ -94,12 +96,19 @@ export function LogOldBill({ rooms, venues, bookings, createManualBooking, onClo
     </div>
   )
   const [struck, setStruck] = useState<{ p: Paid; at: number }[]>([])
+  const [discs, setDiscs] = useState<Discount[]>([])
+  const [discOpen, setDiscOpen] = useState(false)
+  const [discPop, setDiscPop] = useState<{ id: string; at: HTMLElement } | null>(null)
+  const [landed, setLanded] = useState(0)
+  const [struckDiscs, setStruckDiscs] = useState<{ key: string; d: Discount; at: number; off: number }[]>([])
+  const given = discs.filter(d => d.v > 0)
   const [writing, setWriting] = useState(false)
   const [preparedBy, setPreparedBy] = useState(lastReceptionist)
   const [staffNames, setStaffNames] = useState(() => staffNamesOf(bookings))
   const [typingStaff, setTypingStaff] = useState(false)
   const [error, setError] = useState('')
   const [logged, setLogged] = useState(false)
+  const savingRef = useRef(false)
   const nameBox = useRef<HTMLInputElement>(null)
   // The payment and charge boxes float inside the bill's own sheet.
   const [sheetEl, setSheetEl] = useState<HTMLDivElement | null>(null)
@@ -112,7 +121,12 @@ export function LogOldBill({ rooms, venues, bookings, createManualBooking, onClo
 
   // The rooms as bookings that do not exist yet, so the bill is the real bill: the same
   // builder, the same pricing rule, the same rows the printed statement has.
-  const draftOf = (id: string, s: Sel): Booking => {
+  const appliedDiscounts: AppliedDiscount[] = given.map(d => ({
+    type: d.pct ? 'percent' : 'flat',
+    value: d.v,
+    note: d.note?.trim() || undefined,
+  }))
+  const draftOf = (id: string, s: Sel, i: number): Booking => {
     const ea = addons[id] || {}
     return {
       security_deposit: 0, created_at: '', expires_at: null,
@@ -121,13 +135,16 @@ export function LogOldBill({ rooms, venues, bookings, createManualBooking, onClo
       source: 'manual', status: 'confirmed', payment_records: [], downpayment_paid: 0, balance_due: 0,
       breakfast_included: breakfast.includes(id), stay_hours: isShort ? hours : undefined,
       event_addons: Object.keys(ea).length > 0 ? ea : undefined,
+      applied_discount: i === 0 && appliedDiscounts.length > 0 ? appliedDiscounts : undefined,
     } as Booking
   }
-  const drafts = list.map(([id, s]) => draftOf(id, s))
+  const drafts = list.map(([id, s], i) => draftOf(id, s, i))
   const statement = drafts.length > 0
     ? buildStatement({ primaryBooking: drafts[0], relatedBookings: drafts, rooms, venues, bookingsList: bookings })
     : null
   const subTotal = statement?.subTotal ?? 0
+  const discOff = -(statement?.lineItems.filter(i => i.band === 'discount').reduce((s, i) => s + i.amount, 0) ?? 0)
+  const offOf = (slot: number) => -(statement?.lineItems.filter(i => i.band === 'discount' && (i.slot ?? 0) === slot).reduce((s, i) => s + i.amount, 0) ?? 0)
   const paidTotal = paid.reduce((a, p) => a + p.amount, 0)
   const due = Math.max(0, subTotal - paidTotal)
   const paidUp = due === 0 && paid.length > 0
@@ -161,12 +178,14 @@ export function LogOldBill({ rooms, venues, bookings, createManualBooking, onClo
     // The receptionist on duty stays: the next paper is usually from the same shift.
     setRegNo(''); setRegOn(''); setGuestName(''); setGuestPhone(''); setNationality(''); setAddress('')
     setCompanions([]); setMore(false); setHours(3); setBreakfast([]); setAddons({}); setRemoved(null)
-    setPaid([]); setStruck([]); setWriting(false); setError(''); setLogged(false)
+    setPaid([]); setStruck([]); setDiscs([]); setDiscOpen(false); setDiscPop(null); setStruckDiscs([]); setWriting(false); setError(''); setLogged(false)
   }
 
   const handleSave = async () => {
+    if (savingRef.current) return
     if (!guestName.trim()) { want(nameBox.current); return }
     if (list.length === 0) { setError('Pick the room and the dates on the calendar first.'); return }
+    savingRef.current = true
     // The seal shows at once and the rows are saved behind it; a failure takes it back.
     setError(''); setLogged(true)
     if (preparedBy.trim()) rememberReceptionist(preparedBy)
@@ -205,6 +224,7 @@ export function LogOldBill({ rooms, venues, bookings, createManualBooking, onClo
           registeredOn: regOn || undefined,
           breakfastIncluded: breakfast.includes(id),
           eventAddons: ea && Object.keys(ea).length > 0 ? ea : undefined,
+          appliedDiscount: i === 0 && appliedDiscounts.length > 0 ? appliedDiscounts : undefined,
           stayHours: isShort ? hours : undefined,
           stayHalf: isShort ? shortHalf : undefined,
           paymentMethod: paid.length > 0 ? paid[paid.length - 1].method : undefined,
@@ -223,6 +243,8 @@ export function LogOldBill({ rooms, venues, bookings, createManualBooking, onClo
     } catch (err) {
       setLogged(false)
       setError(err instanceof Error ? err.message : 'Could not save the booking. Please try again.')
+    } finally {
+      savingRef.current = false
     }
   }
 
@@ -354,7 +376,7 @@ export function LogOldBill({ rooms, venues, bookings, createManualBooking, onClo
           </div>
 
           {statement && (
-            <StatementChargesTable items={statement.lineItems} onRemove={removeLine} isNew={() => false}>
+            <StatementChargesTable items={statement.lineItems.filter(l => l.band !== 'discount')} onRemove={removeLine} isNew={() => false}>
               {removed && (
                 <tr key={removed.label}>
                   <td colSpan={6} className="pt-1 text-[10.5px] font-semibold text-muted bw-rise">
@@ -373,7 +395,7 @@ export function LogOldBill({ rooms, venues, bookings, createManualBooking, onClo
                   <div className={TOT}>
                     <span className="col-start-2 col-span-2 flex items-center justify-between gap-2">
                       <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-ink-900">Sub-total</span>
-                      <span key={subTotal} className="font-display text-[19px] leading-[22px] font-extrabold text-ink-900 tabular-nums bill-roll">{pesoWhole(subTotal)}</span>
+                      <span key={subTotal + discOff} className="font-display text-[19px] leading-[22px] font-extrabold text-ink-900 tabular-nums bill-roll">{pesoWhole(subTotal + discOff)}</span>
                     </span>
                   </div>
                 }
@@ -410,16 +432,113 @@ export function LogOldBill({ rooms, venues, bookings, createManualBooking, onClo
           )}
 
           {/* Always two columns, like the bill (card k144: A5 never reaches `sm`). */}
-          <div className="grid grid-cols-[1fr_236px] gap-6 items-start">
-            <div />
-            <div className="relative flex flex-col gap-[3px]">
-              {/* The same grid as the one bill (`LINE`, Sebastian, 2026-11-06): icon, name and details,
-                  amount, its button. One payment is its own line; two or more fold under "Paid" with a count. */}
-              <div className="relative">
-                {first && (
-                  <WritePayment key={paid.length} sheet={sheetEl} open={writing} onOpen={setWriting} gone={!(due > 0)} paidOn={first.checkIn}
-                    onPay={p => setPaid(ps => [...ps, { id: 'rcpt-' + Date.now(), ...p }])} />
-                )}
+          {(() => {
+            const addDisc = (at: HTMLElement) => {
+              if (discPop && !discPop.id.includes(':')) { setDiscPop(null); if (discs.some((d, k) => k >= given.length && d.v > 0)) setLanded(n => n + 1); setDiscs(ds => ds.filter(d => d.v > 0)); return }
+              setDiscs(ds => [...ds.filter(d => d.v > 0), { pct: true, v: 0, note: '' }])
+              setDiscOpen(true)
+              setDiscPop({ id: String(given.length), at })
+            }
+            const removeDisc = (i: number) => {
+              const d = given[i]
+              if (!d) return
+              const off = offOf(i)
+              setDiscPop(null)
+              setDiscs(ds => ds.filter(x => x !== d))
+              setStruckDiscs(g => [...g, { key: 'disc-' + randomUUID(), d, at: i, off }])
+            }
+            const toggleDisc = (id: string) => (e: React.MouseEvent<HTMLElement>) => {
+              const at = e.currentTarget
+              setDiscPop(cur => (cur?.id === id ? null : { id, at }))
+            }
+            const discExtra = (d: Discount, i: number) => d.pct || offOf(i) < d.v
+            const discLine = (d: Discount, i: number, kid: boolean) => {
+              const part = (which: 'note' | 'v' | 'amt', name: string, look: string, body: React.ReactNode) => (
+                <button type="button" onClick={toggleDisc(i + ':' + which)} aria-expanded={discPop?.id === i + ':' + which} aria-label={'Change ' + name} className={PART + ' ' + look}>{body}</button>
+              )
+              const extra = d.pct
+                ? <>{part('v', 'how much the discount is', 'shrink-0 whitespace-nowrap tabular-nums' + PALE, d.v + '%')}<Dot /><span className="min-w-0 truncate tabular-nums">of {pesoWhole(subTotal + discOff)}</span></>
+                : offOf(i) < d.v
+                  ? <>{part('v', 'how much the discount is', 'shrink-0 whitespace-nowrap tabular-nums line-through decoration-paper-400' + PALE, pesoWhole(d.v))}{offOf(i) === 0 && <><Dot /><span className="truncate">nothing left</span></>}</>
+                  : null
+              return (
+                <>
+                  {kid ? <span /> : <Tag aria-hidden="true" className="justify-self-center w-3 h-3 text-danger-600" />}
+                  <span className={kid ? KID_STACK : STACK}>
+                    {part('note', 'what the discount is for', HEAD, d.note?.trim() || <span className="text-gold-800">What for?</span>)}
+                    {(!kid || extra) && (
+                      <span className={FACTS}>
+                        {!kid && <b className={EYEBROW + ' text-danger-600'}>Discount</b>}
+                        {!kid && extra && <Dot />}
+                        {extra}
+                      </span>
+                    )}
+                  </span>
+                  {part('amt', 'what the discount takes off', BIG + ' text-danger-600' + PALE, <span key={offOf(i)} className="bw-rise">−{pesoWhole(offOf(i))}</span>)}
+                  <RemoveBin what={d.note?.trim() || 'the discount'} onRemove={() => removeDisc(i)} tag={i === 0} />
+                </>
+              )
+            }
+            const discHere = given.length > 0
+            const addMoney = (
+              <AddMoney expanded={(discPop && Number(discPop.id) >= given.length) || writing}
+                onDiscount={at => addDisc(at)}
+                onPayment={due > 0 ? () => setWriting(w => !w) : undefined} />
+            )
+            return (
+              <div className="grid grid-cols-[1fr_236px] gap-6 items-start">
+                <div />
+                <div className="relative flex flex-col gap-[3px]">
+                  {discPop && sheetEl && (() => {
+                    const [slot, part] = discPop.id.split(':') as [string, 'note' | 'v' | 'amt' | undefined]
+                    const i = Number(slot)
+                    const d = discs[i] || { pct: true, v: 0, note: '' }
+                    const done = () => { setDiscPop(null); if (!part && d.v > 0) setLanded(n => n + 1); setDiscs(ds => ds.filter(x => x.v > 0)) }
+                    return (
+                      <Floating key={discPop.id} at={() => discPop.at} sheet={sheetEl} right={!part || part === 'amt'} label={part === 'note' ? 'What the discount is for' : 'A discount'} onClose={done}>
+                        <DiscountPop disc={d} off={offOf(i)} part={part === 'amt' ? 'v' : part} onChange={n => setDiscs(ds => { const c = [...ds]; c[i] = n; return c })} onDone={done} />
+                      </Floating>
+                    )
+                  })()}
+                  {given.length === 1 && (
+                    <div className="relative">
+                      {addMoney}
+                      <div key={landed} className={TOT + ' ' + RANK + (landed ? ' bill-land' : '')}>{discLine(given[0], 0, false)}</div>
+                    </div>
+                  )}
+                  {given.length > 1 && (
+                    <>
+                      <div className="relative">
+                        {addMoney}
+                        <button key={landed} type="button" onClick={() => setDiscOpen(o => !o)} aria-expanded={discOpen} aria-label="The discounts" className={TOT + ' ' + (discOpen ? ONE : RANK) + ' w-full cursor-pointer group active:scale-[0.98] transition-[transform,height]' + (landed ? ' bill-land' : '')}>
+                          <Tag aria-hidden="true" className="justify-self-center w-3 h-3 text-danger-600" />
+                          <span className={STACK}>
+                            <span className={HEAD + ' flex items-center gap-1.5'}>Discounts<Count n={given.length} /></span>
+                            {!discOpen && <span className={FACTS + ' bw-rise'}><span className="min-w-0 truncate">{given.map(d => d.note?.trim() || 'What for?').join(' · ')}</span></span>}
+                          </span>
+                          <span key={discOff} className={BIG + ' text-danger-600 bw-rise'}>−{pesoWhole(discOff)}</span>
+                          <ChevronDown aria-hidden="true" className={FOLD} />
+                        </button>
+                      </div>
+                      <Unfold open={discOpen}>
+                        {given.map((d, i) => (
+                          <div key={i} className={TOT + ' ' + (discExtra(d, i) ? RANK : ONE) + ' bw-rise'} style={{ '--i': i } as React.CSSProperties}>{discLine(d, i, true)}</div>
+                        ))}
+                      </Unfold>
+                    </>
+                  )}
+                  {struckDiscs.map(g => (
+                    <GoneLine key={g.key} icon={<Tag className="w-3 h-3" />} name={g.d.note?.trim() || 'Discount'} detail={g.d.pct ? g.d.v + '%' : ''} amount={'−' + pesoWhole(g.off)}
+                      onUndo={() => { setDiscs(ds => { const c = [...ds]; c.splice(Math.min(g.at, c.length), 0, g.d); return c }); setStruckDiscs(gs => gs.filter(x => x.key !== g.key)) }} />
+                  ))}
+                  {/* The same grid as the one bill (`LINE`, Sebastian, 2026-11-06): icon, name and details,
+                      amount, its button. One payment is its own line; two or more fold under "Paid" with a count. */}
+                  <div className="relative">
+                    {!discHere && addMoney}
+                    {first && (
+                      <WritePayment noGut key={paid.length} sheet={sheetEl} open={writing} onOpen={setWriting} gone={!(due > 0)} paidOn={first.checkIn}
+                        onPay={p => setPaid(ps => [...ps, { id: 'rcpt-' + Date.now(), ...p }])} />
+                    )}
                 {paid.length === 0 && (
                   <div className={TOT}>
                     <Banknote aria-hidden="true" className="justify-self-center w-3 h-3 text-muted" />
@@ -461,6 +580,8 @@ export function LogOldBill({ rooms, venues, bookings, createManualBooking, onClo
               </div>
             </div>
           </div>
+            )
+          })()}
 
           {/* Prepared by: the receptionist on duty circled, as on the paper form. */}
           <div className="grid grid-cols-2 gap-6">
@@ -491,8 +612,8 @@ export function LogOldBill({ rooms, venues, bookings, createManualBooking, onClo
           </div>
 
           {error && <p className="p-2.5 bg-danger-50 border border-danger-200 text-danger-600 text-[13px] rounded-lg bw-nope">{error}</p>}
-          <button type="button" onClick={handleSave}
-            className="w-full min-h-[54px] rounded-xl bg-gold-400 hover:bg-gold-600 text-ink-900 text-[16px] font-bold cursor-pointer active:scale-[0.98] transition-[background-color,transform] bw-shine">
+          <button type="button" disabled={logged} onClick={handleSave}
+            className="w-full min-h-[54px] rounded-xl bg-gold-400 hover:bg-gold-600 disabled:opacity-70 disabled:cursor-not-allowed text-ink-900 text-[16px] font-bold cursor-pointer active:scale-[0.98] transition-[background-color,transform] bw-shine">
             Log booking
           </button>
         </StatementShell>

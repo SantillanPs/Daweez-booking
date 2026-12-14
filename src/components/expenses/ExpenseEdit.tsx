@@ -15,25 +15,23 @@ import { markSeen } from '../../utils/newMarks'
  * is paid from the drawer.
  */
 export function OutsideSwitch({ on, amount, onFlip }: { on: boolean; amount: number; onFlip: () => void }) {
+  const deduct = !on
   return (
-    // The words beside the pill say what it is for, and go while it does not deduct (Sebastian, 2026-11-23).
-    <button type="button" role="switch" aria-checked={!on} onClick={() => { onFlip(); markSeen('expense-cash-pill') }}
-      className="group relative shrink-0 inline-flex items-center gap-2 min-h-[30px] active:scale-[.96] transition-transform cursor-pointer">
-      <span className={'inline-flex items-center gap-1.5 h-[30px] px-2.5 rounded-full font-display text-[13px] font-extrabold tabular-nums transition-colors duration-300 ' + (on ? 'bg-gold-100' : 'bg-ink-900')}>
-        <span key={String(on)} className="grid place-items-center [animation:bp-ready_.35s_cubic-bezier(.34,1.56,.64,1)]">
-          {on ? <BanknoteX aria-hidden="true" className="w-[15px] h-[15px] text-gold-800" /> : <Banknote aria-hidden="true" className="w-[15px] h-[15px] text-gold-400" />}
+    <div className="relative flex flex-wrap items-center gap-2">
+      <button type="button" role="checkbox" aria-checked={deduct} onClick={() => { onFlip(); markSeen('expense-cash-pill') }}
+        className="group shrink-0 inline-flex items-center gap-2 min-h-[30px] active:scale-[.97] transition-transform cursor-pointer">
+        <span className={'w-[18px] h-[18px] rounded-[5px] border-2 grid place-items-center transition-colors ' +
+          (deduct ? 'bg-ink-900 border-ink-900 text-white' : 'bg-card border-paper-400 text-transparent')}>
+          <Check aria-hidden="true" className="w-3 h-3" strokeWidth={3.2} />
         </span>
-        {on
-          ? <Check aria-hidden="true" className="w-4 h-4 text-emerald-600 [animation:bp-ready_.35s_cubic-bezier(.34,1.56,.64,1)]" strokeWidth={3} />
-          : <span key="out" className="text-danger-300 [animation:bp-slide_.3s_cubic-bezier(.16,1,.3,1)]">−{peso(amount)}</span>}
+        <span className="text-[12px] font-bold text-ink-900">Deduct from cash on hand</span>
+      </button>
+      <span className={'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums ' +
+        (deduct ? 'bg-danger-50 text-danger-600' : 'bg-gold-100 text-gold-800')}>
+        {deduct ? '−' + peso(amount) + ' from cash' : 'Recorded only · ₱0 from cash'}
       </span>
-      {!on && (
-        <span className="text-[11.5px] font-bold text-ink-600 group-hover:text-ink-900 transition-colors [animation:bp-slide_.3s_cubic-bezier(.16,1,.3,1)]">
-          Deduct from Daily Cash Flow
-        </span>
-      )}
       <NewTag id="expense-cash-pill" at="top-1/2 -translate-y-1/2 -right-9" />
-    </button>
+    </div>
   )
 }
 

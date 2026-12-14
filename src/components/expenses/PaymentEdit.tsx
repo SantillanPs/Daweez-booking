@@ -2,7 +2,7 @@ import { CSSProperties, FormEvent, ReactNode, useEffect, useRef, useState } from
 import { Banknote, Check, ChevronLeft, ChevronRight, FileText, Landmark, Smartphone, Trash2, X } from 'lucide-react'
 import { dateToString } from '../../utils/helpers'
 import { hotelDay, MoneyInLine } from '../../utils/dailyReport'
-import { PAYMENT_METHODS, methodNeedsReference, paymentMethodChoice } from '../../utils/paymentMethod'
+import { PAYMENT_METHODS, methodNeedsReference, paymentMethodChoice, referencePlaceholder } from '../../utils/paymentMethod'
 import type { PaymentPatch } from '../walk-in/bookingPayment'
 
 type Method = (typeof PAYMENT_METHODS)[number]
@@ -222,7 +222,7 @@ export function PaymentEdit({ line, today, onSave, onRemove, onClose }: {
       )}
       {open === 'day' && unfold(<MonthGrid day={day} today={today} onPick={d => { setDay(d); setOpen(null) }} />)}
       {needsRef && (
-        <input ref={refRef} value={reference} onChange={e => setReference(e.target.value)} placeholder="Ref no. · e.g. 4012 3381 22" aria-label="Reference number"
+        <input ref={refRef} value={reference} onChange={e => setReference(e.target.value)} placeholder={referencePlaceholder(method)} aria-label="Reference number"
           className="block w-full mt-2 h-7 bg-transparent border-0 border-b-[1.5px] border-ink-900 rounded-none px-0.5 text-[16px] md:text-[12px] font-semibold text-ink-900 placeholder:text-paper-400 placeholder:font-medium focus:outline-none focus:border-gold-400 transition-colors [animation:bp-slide_.25s_cubic-bezier(.16,1,.3,1)]" />
       )}
       {problem && <p role="alert" className="mt-1 text-[11px] font-semibold text-danger-600 [animation:bp-slide_.25s]">{problem}</p>}

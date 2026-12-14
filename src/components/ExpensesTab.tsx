@@ -212,8 +212,9 @@ export function ExpensesTab() {
   // by gets it at noon, the way the bill dates a payment written for another day.
   const addMoneyIn = async (input: MoneyInInput) => {
     const paidAt = date === today ? new Date().toISOString() : new Date(date + 'T12:00:00').toISOString()
-    if (input.kind !== 'booking') {
-      const sale = handSale({ note: input.note, amount: input.amount, method: input.method, reference: input.reference, paidAt, plain: input.kind === 'plain' })
+    const isBooking = input.kind === 'booking' || (input.kind === 'catering' && !!input.billId)
+    if (!isBooking) {
+      const sale = handSale({ note: input.note, amount: input.amount, method: input.method, reference: input.reference, paidAt, plain: input.kind === 'plain', catering: input.kind === 'catering' })
       queryClient.setQueryData<Tab[]>(['tabs'], (list = []) => [sale.tab, ...list])
       try {
         const saved = await saveHandSale(sale)
@@ -232,7 +233,8 @@ export function ExpensesTab() {
       const number = await freshReceiptNumber(first, allBookings)
       const updated = payOnBill(groupOf(first, allBookings), {
         amount: input.amount, method: input.method, reference: input.reference, paidAt,
-        purpose: input.note || undefined, number, byHand: true,
+        purpose: input.note || (input.kind === 'catering' ? 'Catering' : undefined), number, byHand: true,
+        catering: input.kind === 'catering',
       })
       for (const b of updated) await updateBooking(b)
       paySlipsIfCleared(updated, number).catch(() => showToast('The payment is recorded, but the order slips were not marked as paid.', 'error'))

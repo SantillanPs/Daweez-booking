@@ -5,7 +5,7 @@ import { Tab, TabLine } from '../../types/tab'
 import { PaymentRecord } from '../../types/booking'
 import { OrderSlip, slipNumber } from '../../utils/orderSlips'
 import { payTowards, slipLeft } from '../../utils/tabs'
-import { PAYMENT_METHODS, methodNeedsReference, paymentKind, paymentMethodLabel } from '../../utils/paymentMethod'
+import { PAYMENT_METHODS, methodNeedsReference, paymentKind, paymentMethodLabel, referencePlaceholder } from '../../utils/paymentMethod'
 import { NumInput } from '../NumInput'
 import { TabReceiptModal } from './TabReceiptModal'
 import { tableName } from './served'
@@ -256,7 +256,7 @@ function PayLaterModal({ owing, onClose, onChanged }: { owing: Owing; onClose: (
             </div>
             {needsRef && (
               <input value={reference} onChange={e => setReference(e.target.value)} aria-label={paymentKind(method) === 'gcash' ? 'GCash reference no.' : 'Reference no.'}
-                placeholder={paymentKind(method) === 'gcash' ? 'GCash ref no., e.g. 1012 345 678901' : 'Reference no., e.g. 0045821'}
+                placeholder={referencePlaceholder(method)}
                 className="w-full h-11 bg-card border border-soft text-main px-3 rounded-lg text-[16px] focus:outline-none focus:border-gold-500" />
             )}
             {/* The whole amount is filled in; typing less is a part payment. */}

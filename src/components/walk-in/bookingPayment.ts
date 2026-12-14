@@ -1,4 +1,5 @@
 import { Booking, PaymentRecord } from '../../types/booking'
+import { dateToString } from '../../utils/helpers'
 import { freshReceiptNumber } from '../../utils/receiptNumber'
 import { onLead } from '../../utils/bookingBalance'
 
@@ -31,6 +32,8 @@ export interface RecordBookingPaymentParams {
   plan: 'deposit' | 'full' | 'custom' | 'reservation' | 'agency'
   /** What it was for, as written on the bill's payment line (the new booking on the bill). */
   purpose?: string
+  /** The day the payment was received (`YYYY-MM-DD`). Defaults to today when omitted. */
+  paidDate?: string
   updateBooking: (booking: Booking) => Promise<void>
 }
 
@@ -46,7 +49,8 @@ export async function recordBookingPayment(
   const received = Math.max(0, Math.round(p.received || 0))
   if (received <= 0 || p.bookings.length === 0) return p.bookings
 
-  const paidAt = new Date().toISOString()
+  const today = dateToString(new Date())
+  const paidAt = p.paidDate && p.paidDate !== today ? new Date(p.paidDate + 'T12:00:00').toISOString() : new Date().toISOString()
   // **One number for the whole payment**, decided once — not once per booking.
   const receiptNumber = await freshReceiptNumber(p.bookings[0], p.allBookings || [])
   const reference = p.reference.trim() || undefined
@@ -58,22 +62,16 @@ export async function recordBookingPayment(
   }
   const led = onLead(p.bookings)
   const balance = Math.max(0, Number(led[0].balance_due || 0) - received)
-  const updated: Booking[] = []
-  for (const [i, b] of led.entries()) {
-    const row: Booking = {
-      ...b,
-      ...(i === 0 ? { payment_records: [...(b.payment_records || []), receipt], downpayment_paid: received, balance_due: balance } : {}),
-      payment_status: balance <= 0 ? 'paid' : 'downpayment',
-      payment_method: p.method || b.payment_method,
-      payment_reference: reference || b.payment_reference,
-      payment_plan: p.plan,
-      status: 'confirmed',
-    }
-    // Written one at a time on purpose: a failure part-way leaves the caller's own rollback
-    // to cancel the whole set, so the form can never finish on a booking that was not paid.
-    await p.updateBooking(row)
-    updated.push(row)
-  }
+  const updated: Booking[] = led.map((b, i) => ({
+    ...b,
+    ...(i === 0 ? { payment_records: [...(b.payment_records || []), receipt], downpayment_paid: received, balance_due: balance } : {}),
+    payment_status: balance <= 0 ? 'paid' : 'downpayment',
+    payment_method: p.method || b.payment_method,
+    payment_reference: reference || b.payment_reference,
+    payment_plan: p.plan,
+    status: 'confirmed',
+  }))
+  await Promise.all(updated.map(row => p.updateBooking(row)))
 
   return updated
 }

@@ -49,9 +49,9 @@ const PICKED: Record<PaymentKind, string> = {
 }
 const SIGN: Record<PaymentKind, LucideIcon> = { cash: Banknote, gcash: Smartphone, bank: Landmark, check: FileText, other: Wallet }
 
-const SOURCES = ['Rooms & venues', 'Restaurant', 'Other'] as const
-/** Where a payment came from: a booking, a diner's numbered slip, or plain money in. */
-const sourceOf = (line: DatedMoneyIn) => (line.bookingId ? 'Rooms & venues' : line.slip && line.place ? 'Restaurant' : 'Other')
+const SOURCES = ['Rooms & venues', 'Catering', 'Restaurant', 'Other'] as const
+/** Where a payment came from: catering, a booking, a diner's numbered slip, or plain money in. */
+const sourceOf = (line: DatedMoneyIn) => (line.catering ? 'Catering' : line.bookingId ? 'Rooms & venues' : line.slip && line.place ? 'Restaurant' : 'Other')
 
 // Every payment of a stretch of days (Sebastian, 2026-10-31: "can you add an all income also? make sure
 // to be able to filter with payment types"). Redrawn on 2026-11-03 from layout 1 of the mock ("the all
@@ -198,6 +198,7 @@ export function IncomeHistory({ payments, date, onOpenDay, onClose }: IncomeHist
                       >
                         <span className="min-w-0 flex flex-wrap items-center gap-1.5 text-[13.5px] font-bold text-main">
                           <span>{line.who}</span>
+                          {line.catering && <span className="px-1.5 py-px rounded-full bg-gold-100 text-gold-800 text-[10.5px] font-extrabold">Catering</span>}
                           {line.place && <span className={'px-1.5 rounded-md text-[10.5px] font-extrabold ' + (line.slip ? 'bg-gold-100 text-gold-800' : 'bg-paper-100 text-main')}>{line.place}</span>}
                           {line.bill && <span className="px-1 rounded-md border border-paper-200 font-mono text-[10.5px] font-semibold text-muted">{line.bill}</span>}
                         </span>

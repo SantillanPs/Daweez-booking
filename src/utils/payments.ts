@@ -31,6 +31,7 @@ export async function getPayments(): Promise<PaymentRow[]> {
     ...(p.purpose ? { purpose: p.purpose } : {}),
     ...(p.slips ? { slips: p.slips } : {}),
     ...(p.by_hand ? { by_hand: true } : {}),
+    ...(p.catering ? { catering: true } : {}),
     ...(p.discount != null ? { discount: Number(p.discount) } : {}),
     ...(p.fixes ? { fixes: p.fixes } : {}),
   }))

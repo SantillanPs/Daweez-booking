@@ -4,7 +4,7 @@ import { Floating } from '../calendar/BillRoomLines'
 import { NewTag } from '../NewMark'
 import { markSeen } from '../../utils/newMarks'
 import { Slip } from './FixPayment'
-import { PAYMENT_METHODS, methodNeedsReference } from '../../utils/paymentMethod'
+import { PAYMENT_METHODS, methodNeedsReference, referencePlaceholder } from '../../utils/paymentMethod'
 import { dateToString, shortDay } from '../../utils/helpers'
 import { useLateFocus, want } from './want'
 
@@ -135,6 +135,7 @@ export function WritePayment({ open, onOpen, onPay, paidOn, fills, sheet, gone, 
   const amountBox = useRef<HTMLInputElement>(null)
   const way = useRef<HTMLButtonElement>(null)
   const refBox = useRef<HTMLInputElement>(null)
+  const busy = useRef(false)
   const needsRef = methodNeedsReference(method)
   const short = (m: string) => (m === 'Bank transfer' ? 'Bank' : m)
   useLateFocus(forBox, open)
@@ -143,12 +144,15 @@ export function WritePayment({ open, onOpen, onPay, paidOn, fills, sheet, gone, 
   const stop = (why: string, el: HTMLElement | null) => { setMiss(why); want(el) }
   const shut = () => { onOpen(false); setMiss(''); setChoosing(false) }
   const record = () => {
+    if (busy.current) return
     if (!purpose.trim()) return stop('Write what it was for', forBox.current)
     if (!(amount > 0)) return stop('Type the amount received', amountBox.current)
     if (!method) { setChoosing(true); return stop('Pick how they paid', way.current) }
     if (needsRef && !reference.trim()) return stop('Type the ' + short(method) + ' ref. no.', refBox.current)
+    busy.current = true
     onPay({ amount, method, reference: needsRef ? reference.trim() : '', date: paidOn ? day || paidOn : dateToString(new Date()), purpose: purpose.trim() })
     shut(); setPurpose(''); setAmount(0); setMethod(''); setReference('')
+    setTimeout(() => { busy.current = false }, 250)
   }
   return (
     <>
@@ -170,14 +174,18 @@ export function WritePayment({ open, onOpen, onPay, paidOn, fills, sheet, gone, 
                 })}
               </div>
             )}
-            {paidOn && (
-              <label className="relative self-start flex items-center gap-1 min-h-7 px-2.5 rounded-lg bg-gold-400 hover:bg-gold-500 text-ink-900 text-[10.5px] font-bold whitespace-nowrap cursor-pointer transition-colors">
-                Paid on {dayWords(day || paidOn)}
-                <input type="date" value={day || paidOn} onChange={e => e.target.value && setDay(e.target.value)} aria-label="Day it was paid"
-                  onClick={e => { try { e.currentTarget.showPicker() } catch { /* the browser opens it itself */ } }}
-                  className="absolute inset-0 opacity-0 cursor-pointer" />
-              </label>
-            )}
+            {paidOn && (() => {
+              const cur = day || paidOn
+              const isToday = cur === dateToString(new Date())
+              return (
+                <label className={'relative self-start flex items-center gap-1 min-h-7 px-2.5 rounded-lg text-ink-900 text-[10.5px] font-bold whitespace-nowrap cursor-pointer transition-colors ' + (isToday ? 'bg-paper-100 hover:bg-gold-100' : 'bg-gold-400 hover:bg-gold-500')}>
+                  {isToday ? 'Paid today' : 'Paid on ' + dayWords(cur)}
+                  <input type="date" value={cur} onChange={e => e.target.value && setDay(e.target.value)} aria-label="Day it was paid"
+                    onClick={e => { try { e.currentTarget.showPicker() } catch { /* the browser opens it itself */ } }}
+                    className="absolute inset-0 opacity-0 cursor-pointer" />
+                </label>
+              )
+            })()}
             <input ref={forBox} value={purpose} onChange={e => { setPurpose(e.target.value); setMiss('') }}
               placeholder="What for · e.g. Deposit" aria-label="What the payment was for" className={SLOT + ' w-full text-[16px] font-semibold'} />
             <div className="flex items-center gap-1.5">
@@ -195,7 +203,7 @@ export function WritePayment({ open, onOpen, onPay, paidOn, fills, sheet, gone, 
             </div>
             {needsRef && (
               <input ref={refBox} value={reference} onChange={e => { setReference(e.target.value); setMiss('') }}
-                placeholder="Ref no. · e.g. 4012 3381 22" aria-label={short(method) + ' ref. no.'}
+                placeholder={referencePlaceholder(method)} aria-label={short(method) + ' ref. no.'}
                 className={SLOT + ' w-full text-[16px] font-semibold bw-unfold'} />
             )}
             {miss && <span role="alert" className="text-[10px] font-semibold text-red-700">{miss}</span>}
@@ -246,14 +254,18 @@ export function AddCharge({ onCharge, cols, beside, end, presets, sheet, cater }
   const blank = useRef<HTMLButtonElement>(null)
   const nameBox = useRef<HTMLInputElement>(null)
   const amountBox = useRef<HTMLInputElement>(null)
+  const busy = useRef(false)
   const typing = open && (!presets || other)
   useLateFocus(nameBox, typing)
   const shut = () => { setOpen(false); setOther(false); setName(''); setAmount(0) }
   const add = () => {
+    if (busy.current) return
     if (!name.trim()) { want(nameBox.current); return }
     if (!(amount > 0)) { want(amountBox.current); return }
+    busy.current = true
     onCharge(name.trim(), amount)
     shut()
+    setTimeout(() => { busy.current = false }, 250)
   }
   return (
     <tr data-screen className="print:hidden">

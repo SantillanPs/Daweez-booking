@@ -3,7 +3,7 @@ import { Check, Mail, Printer, Trash2, Undo2 } from 'lucide-react'
 import { Floating } from '../calendar/BillRoomLines'
 import { NewTag } from '../NewMark'
 import { markSeen } from '../../utils/newMarks'
-import { PAYMENT_METHODS, methodNeedsReference, paymentMethodChoice, paymentMethodLabel } from '../../utils/paymentMethod'
+import { PAYMENT_METHODS, methodNeedsReference, paymentMethodChoice, paymentMethodLabel, referencePlaceholder } from '../../utils/paymentMethod'
 import type { StatementPayment } from '../../utils/statement'
 import type { PaymentPatch } from '../walk-in/bookingPayment'
 import { dateToString, peso } from '../../utils/helpers'
@@ -294,7 +294,7 @@ function MethodFix({ method, reference, onSave }: { method: string; reference: s
       ))}
       {asking && (
         <form key={pick} onSubmit={e => { e.preventDefault(); if (ref.trim()) onSave(pick, ref.trim()) }} className="flex items-end gap-1.5 px-1 pt-1.5 pb-1 border-t border-dotted border-ink-200 mt-1 bw-unfold">
-          <input autoFocus value={ref} onChange={e => setRef(e.target.value)} placeholder="e.g. 4012 883 2716" aria-label={short(pick) + ' ref. no.'} className={SLOT + ' font-mono text-[11.5px]'} />
+          <input autoFocus value={ref} onChange={e => setRef(e.target.value)} placeholder={referencePlaceholder(pick)} aria-label={short(pick) + ' ref. no.'} className={SLOT + ' font-mono text-[11.5px]'} />
           <button type="submit" aria-label="Save" className={OK}><Check className="w-3.5 h-3.5" strokeWidth={3.2} /></button>
         </form>
       )}

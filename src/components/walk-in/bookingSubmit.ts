@@ -1,7 +1,7 @@
 import { Booking, EventAddons } from '../../types/booking'
 import { isRoomAvailable, isVenueRangeAvailable } from '../../utils/availability'
 import { recordBookingPayment } from './bookingPayment'
-import { BookingSubmitParams, BookingSubmitResult } from './bookingSubmitTypes'
+import { BookingSubmitParams, BookingSubmitResult, ManualBookingInput } from './bookingSubmitTypes'
 import { editedMoney } from './bookingEditMoney'
 import { randomUUID } from '../../utils/helpers'
 import { unitOfLine } from '../../utils/bookingGroup'
@@ -119,12 +119,17 @@ export async function submitBookingForm(p: BookingSubmitParams): Promise<Booking
     // If a single-unit booking is becoming a multi-unit group, stamp `groupId` onto its existing
     // row(s) up front so any newly inserted room/venue can share its `invoice_number` immediately.
     if (groupId && p.editingBookings) {
-      for (const eb of p.editingBookings) {
-        if (eb.group_id !== groupId) await setBookingGroup(eb.id, groupId)
-      }
+      await Promise.all(
+        p.editingBookings
+          .filter(eb => eb.group_id !== groupId)
+          .map(eb => setBookingGroup(eb.id, groupId)),
+      )
     }
 
-    // 2. Loop to create or update room bookings
+    const deal = p.partnerDeals.find(d => d.id === p.formPartnerDealId)
+    const payloads: Omit<ManualBookingInput, 'invoiceNumber'>[] = []
+
+    // 2. Prepare room booking payloads
     let isFirstRoom = true
     for (const key of Array.from(p.formRoomIds)) {
       const sel = p.unitSelections[key]
@@ -141,15 +146,12 @@ export async function submitBookingForm(p: BookingSubmitParams): Promise<Booking
       }
       isFirstRoom = false
 
-      const deal = p.partnerDeals.find(d => d.id === p.formPartnerDealId)
       const contractedPrice = deal?.contracted_rates[roomId]
-
       const existingBooking = rowFor(key, 'room_id')
       if (existingBooking) processedBookingIds.add(existingBooking.id)
 
-      const b = await p.createManualBooking({
+      payloads.push({
         id: existingBooking?.id,
-        invoiceNumber: sharedInvoiceNumber,
         groupId,
         roomId,
         guestName: cleanGuestName,
@@ -174,15 +176,8 @@ export async function submitBookingForm(p: BookingSubmitParams): Promise<Booking
         companyName: p.formCompanyName || undefined,
         institution: p.formInstitution || undefined,
         vehiclePlate: p.formVehiclePlate || undefined,
-        // Breakfast belongs to the ROOM (card k140): the row is marked when the desk
-        // tapped that room's chip, and the charge is ₱150 × the room's beds.
-        // Charges written on the bill go on the first unit, as on the bill itself.
-        // The breakfast plan belongs to this room, so it goes on its own row.
-        // An agency's breakfast price rides on the room too, so its stay keeps the price it was sold at.
         eventAddons: ((c, plan, bf) => (c || plan || bf !== undefined) ? { ...existingBooking?.event_addons, ...c, ...(plan && { breakfast_plan: plan }), ...(bf !== undefined && { breakfast_price: bf || undefined }) } : undefined)(firstCharges(), p.formBreakfastPlans?.[key], p.formBreakfastPrice),
         breakfastOrders: undefined,
-        // The bill's switches decide; an agency that always has breakfast turns them all on
-        // there, and the desk can turn one off (2026-10-25).
         breakfastIncluded: p.formBreakfastRoomIds.includes(key),
         breakfastDays: p.formBreakfastDays ? p.formBreakfastDays[key] || [] : undefined,
         contractRateOverride: p.formRates ? (p.formRates[key] || contractedPrice || undefined) : contractedPrice || (existingBooking && !existingBooking.partner_deal_id ? existingBooking.contract_rate_override : undefined),
@@ -190,20 +185,15 @@ export async function submitBookingForm(p: BookingSubmitParams): Promise<Booking
         paymentReference: p.formPaymentReference || undefined,
         paymentPlan: p.bookingStatus === 'blocked' ? undefined : p.formPaymentPlan,
         ...editedMoney(p, existingBooking),
-        // Hours changed or taken off on the bill; none sent keeps the saved ones.
         earlyCheckInHours: p.formHours?.[key]?.early,
         lateCheckOutHours: p.formHours?.[key]?.late,
         stayHours: p.stay_hours || undefined,
         stayHalf: p.stay_hours ? p.stay_half : undefined,
         stayStart: p.stay_hours ? p.stay_start : undefined
       })
-      if (!sharedInvoiceNumber && b.invoice_number) sharedInvoiceNumber = b.invoice_number
-      createdBookings.push(b)
     }
 
-    // 3. Loop to create or update venue bookings
-    // Extras are entered once for the whole group, so they belong on the FIRST
-    // venue only — the same rule the rooms loop above uses.
+    // 3. Prepare venue booking payloads
     let isFirstVenue = true
     for (const key of Array.from(p.formVenueIds)) {
       const sel = p.unitSelections[key]
@@ -221,7 +211,6 @@ export async function submitBookingForm(p: BookingSubmitParams): Promise<Booking
       const existingBooking = rowFor(key, 'venue_id')
       if (existingBooking) processedBookingIds.add(existingBooking.id)
 
-      const deal = p.partnerDeals.find(d => d.id === p.formPartnerDealId)
       const contractedPrice = deal?.contracted_rates[venueId]
       const kind = withVenueType(existingBooking?.event_addons, p.formVenueTypes[key])
       const charges = firstCharges()
@@ -231,9 +220,8 @@ export async function submitBookingForm(p: BookingSubmitParams): Promise<Booking
         : undefined
       const eventAddons = mergedAddons && Object.keys(mergedAddons).length > 0 ? mergedAddons : undefined
 
-      const b = await p.createManualBooking({
+      payloads.push({
         id: existingBooking?.id,
-        invoiceNumber: sharedInvoiceNumber,
         groupId,
         venueId,
         guestName: cleanGuestName,
@@ -267,35 +255,45 @@ export async function submitBookingForm(p: BookingSubmitParams): Promise<Booking
         ...editedMoney(p, existingBooking),
         earlyCheckInHours: p.formHours?.[key]?.early,
         lateCheckOutHours: p.formHours?.[key]?.late,
-        // The Gazebo and the Garden are sold by the hour too (2026-10-20).
         stayHours: p.stay_hours || undefined,
         stayHalf: p.stay_hours ? p.stay_half : undefined,
         stayStart: p.stay_hours ? p.stay_start : undefined
       })
-      if (!sharedInvoiceNumber && b.invoice_number) sharedInvoiceNumber = b.invoice_number
-      createdBookings.push(b)
+    }
+
+    // Create the first booking if we need a fresh shared invoice number, then create the rest in parallel.
+    if (payloads.length > 0) {
+      if (!sharedInvoiceNumber && payloads.length > 1) {
+        const first = await p.createManualBooking({ ...payloads[0], invoiceNumber: undefined })
+        createdBookings.push(first)
+        if (first.invoice_number) sharedInvoiceNumber = first.invoice_number
+        const rest = await Promise.all(
+          payloads.slice(1).map(item => p.createManualBooking({ ...item, invoiceNumber: sharedInvoiceNumber })),
+        )
+        createdBookings.push(...rest)
+      } else {
+        const all = await Promise.all(
+          payloads.map(item => p.createManualBooking({ ...item, invoiceNumber: sharedInvoiceNumber })),
+        )
+        createdBookings.push(...all)
+        if (!sharedInvoiceNumber && all[0]?.invoice_number) sharedInvoiceNumber = all[0].invoice_number
+      }
     }
 
     // 4. Cancel any bookings from editingBookings that were NOT processed (i.e. removed by user)
     if (p.editingBookings) {
-      for (const eb of p.editingBookings) {
-        if (!processedBookingIds.has(eb.id)) {
-          try {
-            // A room taken off the booking: kept as Cancelled when money was recorded
-            // on it (the receipt must survive), simply removed when it held none.
-            const heldMoney = Number(eb.downpayment_paid || 0) > 0 || (eb.payment_records || []).length > 0
-            // A booking site's stay swapped to another room is the same stay: the link goes with
-            // it, or the next sync would add it a second time.
-            const swappedTo = eb.channel_ref ? createdBookings.find(b => !p.editingBookings?.some(e => e.id === b.id) && !b.channel_ref) : undefined
-            if (swappedTo) { await moveChannelRef(eb.id, swappedTo.id); swappedTo.channel_ref = eb.channel_ref }
-            // Taken off with nowhere to go, it is kept as Cancelled so the sync does not bring it back.
-            if (heldMoney || (eb.channel_ref && !swappedTo)) await p.cancelBooking(eb.id)
-            else await p.deleteBooking(eb.id)
-          } catch (err) {
-            console.error('Failed to cancel removed booking:', eb.id, err)
-          }
+      const removed = p.editingBookings.filter(eb => !processedBookingIds.has(eb.id))
+      await Promise.all(removed.map(async eb => {
+        try {
+          const heldMoney = Number(eb.downpayment_paid || 0) > 0 || (eb.payment_records || []).length > 0
+          const swappedTo = eb.channel_ref ? createdBookings.find(b => !p.editingBookings?.some(e => e.id === b.id) && !b.channel_ref) : undefined
+          if (swappedTo) { await moveChannelRef(eb.id, swappedTo.id); swappedTo.channel_ref = eb.channel_ref }
+          if (heldMoney || (eb.channel_ref && !swappedTo)) await p.cancelBooking(eb.id)
+          else await p.deleteBooking(eb.id)
+        } catch (err) {
+          console.error('Failed to cancel removed booking:', eb.id, err)
         }
-      }
+      }))
     }
 
     // 5. **Take the money** (the owner's ruling, 2026-09-29). The form records the payment
@@ -326,6 +324,7 @@ export async function submitBookingForm(p: BookingSubmitParams): Promise<Booking
         reference: p.formPaymentReference,
         plan: p.formPaymentPlan,
         purpose: p.formPaymentPurpose,
+        paidDate: p.formPaymentDate,
         updateBooking: p.updateBooking,
       })
       finalBookings = recorded
@@ -334,14 +333,13 @@ export async function submitBookingForm(p: BookingSubmitParams): Promise<Booking
     return { ok: true, bookings: finalBookings }
   } catch (err: unknown) {
     // Rollback successfully created bookings on failure
-    for (const b of createdBookings) {
-      try {
-        // Never a cancellation: these rows should not exist at all.
-        if (!p.editingBookings?.some(eb => eb.id === b.id)) await p.deleteBooking(b.id)
-      } catch (rollbackErr) {
-        console.error('Failed to rollback booking:', b.id, rollbackErr)
-      }
-    }
+    await Promise.allSettled(
+      createdBookings
+        .filter(b => !p.editingBookings?.some(eb => eb.id === b.id))
+        .map(b => p.deleteBooking(b.id).catch(rollbackErr => {
+          console.error('Failed to rollback booking:', b.id, rollbackErr)
+        })),
+    )
     return { ok: false, error: err instanceof Error ? err.message : 'Booking failed — possible date overlap.' }
   }
 }
