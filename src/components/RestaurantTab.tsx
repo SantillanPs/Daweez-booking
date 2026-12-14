@@ -1,618 +1,935 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { Tab, TabLine } from '../types/tab'
-import { Booking } from '../types/booking'
-import { Served, guestPlace, inHouseGuests, tableName } from './restaurant/served'
-import { MenuPicker } from './restaurant/MenuPicker'
-import { OffMenuOrder } from './restaurant/OffMenuOrder'
-import { OrderSlipPanel } from './restaurant/OrderSlipPanel'
-import { OrderDock, OrderSheet } from './restaurant/OrderDock'
-import { BillPicker } from './restaurant/BillPicker'
-import { TableButton, TablesPopup } from './restaurant/TablesPopup'
-import { PaperSlip } from './restaurant/PaperSlip'
-import { PaperSlipButton } from './restaurant/PaperSlipButton'
-import { flyDot } from './restaurant/flyDot'
-import { useTabOrder } from './restaurant/useTabOrder'
-import { useOpenSlips } from './restaurant/useOpenSlips'
-import { billOutTab, billToRoom, closeTab, payLaterTab, markLinesSent, markLinesServed, openTab, tabTotal } from '../utils/tabs'
-import { withChanges } from '../utils/orderChanges'
-import { MenuItem } from '../utils/restaurantMenu'
-import { OrderSlip, cookingCount, getSlipsForBooking, newCount, readyCount, slipNumber } from '../utils/orderSlips'
-import { changedRows } from '../utils/bookingBalance'
-import { resettleWith } from '../utils/billPayment'
-import { askConfirm } from '../utils/confirm'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useDashboardData } from './DashboardContext'
+import { Booking, AppliedDiscount } from '../types/booking'
+import { Tab, TabLine } from '../types/tab'
+import { MenuItem, getMenu } from '../utils/restaurantMenu'
+import { readPayLaterNames, readTodaySlips, savePaperSlip } from '../utils/tabs'
+import { discountLabel, discountOffs } from '../utils/discounts'
+import { groupOf } from '../utils/bookingGroup'
+import { stayStage } from '../utils/stayStage'
+import { resettleWith } from '../utils/billPayment'
+import { changedRows } from '../utils/bookingBalance'
+import { useRealtimeTabs } from '../hooks/useRealtimeTabs'
+import { dateToString, peso, randomUUID } from '../utils/helpers'
 import { showToast } from '../utils/toast'
-import { UtensilsCrossed } from 'lucide-react'
+import { WorkingBill } from './calendar/WorkingBill'
+import { WritePaymentPopover } from './restaurant/WritePaymentPopover'
+import { LoggedTodayPanel } from './restaurant/LoggedTodayPanel'
 
-import { peso } from '../utils/helpers'
+interface DraftLine {
+  key: string
+  item?: MenuItem
+  name: string
+  price: number
+  qty: number
+}
 
+interface DraftPayment {
+  id: string
+  amount: number
+  method: string
+  reference: string
+}
 
-// The restaurant and bar (board cards k69 + k70), in the shape the owner picked.
-//
-// Two things on the screen, and a third put away behind the first:
-//   1. the order slip on the left — what that person has ordered, where each dish has
-//      got to (to send, cooking, ready, served), and the bill going to the front desk;
-//   2. the menu card on the right — one scroll, every line tappable;
-//   3. the tables, behind the slip's title — one square per table, opened when a table
-//      is to be started or switched to (`TablesPopup`).
-//
-// **The tables stood in a line across the top until 2026-10-08.** Sebastian asked for the
-// screen to be "simpler … more visual … a satisfying experience", tried it with the menu
-// and the slip put away, and ruled the other way round: *"the menu and list shouldn't be
-// the ones hidden. the tables should be hidden."* What a put-away table may still say is
-// on the slip's title — a green bell with how many dishes are ready to carry out.
-//
-// **It is used on a tablet or a phone most of the time** (Sebastian, 2026-10-04), held
-// upright or sideways. The screen is filled and only the menu scrolls, so who is being
-// served and the order itself never leave a thumb's reach. Where there is room for both
-// (a PC, a tablet held sideways) the slip sits beside the menu; where there is not (a
-// phone, a tablet held upright) the menu has the screen and the order is a bar docked
-// under it, which opens into the whole slip. The slip used to sit above the menu there:
-// on a phone the first dish was a whole screen down.
-//
-// **The order reaches the kitchen on a screen, not on paper** (Sebastian, 2026-10-04).
-// One member of staff takes orders here while another cooks and a third is at the front
-// desk, all at once. The only printer is at the front desk, so the printed kitchen copy
-// meant a walk there and back for every order. "Send to kitchen" puts the order on the
-// Kitchen screen instead; the cook taps what is cooked and it shows here as ready.
-//
-// **An order slip stays open until it is paid** (the staff's feedback, 2026-10-04).
-// **No money is taken on this screen** (Sebastian, 2026-10-04: "the guests actually
-// always pay at the front desk, not at the restaurant"). A room guest pays from their
-// booking and a diner with no room from the calendar's "Diners to pay"; this screen only
-// sends the bill over ("Send bill to front desk"). That closes the slip and takes it off
-// this screen, and the next order starts a new one with its own number.
+const QUICK_STORAGE_KEY = 'daweez_restaurant_quick_ids'
+const DEFAULT_QUICK_NAMES = [
+  'sizzling sisig',
+  'lechon kawali',
+  'cup rice',
+  'coke / royal / sprite',
+  'bottled water 500ml',
+  'san mig light',
+]
+
+const shortChipName = (name: string): string => {
+  const low = name.toLowerCase()
+  if (low === 'sizzling sisig') return 'Sisig'
+  if (low === 'lechon kawali') return 'Lechon'
+  if (low.startsWith('coke / royal')) return 'Soda'
+  if (low.startsWith('bottled water')) return 'Water'
+  if (low === 'san mig light') return 'San Mig'
+  return name
+}
+
+function parseDish(text: string): { qty: number; query: string } {
+  const m = text.match(/^\s*(\d+)\s*x?\s*(.*)$/i)
+  return { qty: m ? Math.max(1, Number(m[1])) : 1, query: (m ? m[2] : text).trim() }
+}
+
+const todayIso = () => dateToString(new Date())
+
 export function RestaurantTab() {
   const { bookings, rooms, venues, updateBooking } = useDashboardData()
 
-  const [selectedKey, setSelectedKey] = useState<string | null>(null)
-  // The picked guest's slips that are already closed — paid, or left with the stay.
-  const [earlier, setEarlier] = useState<OrderSlip[]>([])
-  const [error, setError] = useState('')
-  // **Nothing on this screen waits for the server** (Sebastian, 2026-10-08: "Serve" made
-  // the buttons flash while it saved — *"make sure every single button uses the same
-  // method of hiding the backend interaction"*). A tap shows at once and is saved behind
-  // it, the way a dish tapped on the menu always was; if the save fails it is taken back
-  // off the screen and said. These three hold what has been tapped and not yet landed:
-  //
-  // what "Send to kitchen" and "Serve" have marked, by line: counts laid over the saved ones;
-  const [marks, setMarks] = useState<Record<string, { sent?: number; served?: number }>>({})
-  // the slips whose bill has been sent, already off the screen;
-  const [billed, setBilled] = useState<string[]>([])
-  // and the table being started, by name, shown as the slip's title until its slip exists.
-  const [opening, setOpening] = useState('')
-  // The whole slip, slid up from the order bar — only where the slip has no room beside the menu.
-  const [sheetOpen, setSheetOpen] = useState(false)
-  // A table's bill, waiting to be told where it goes: the front desk, or a room.
-  const [billFor, setBillFor] = useState<{ person: Served; tab: Tab; total: number; at: DOMRect } | null>(null)
-  // The tables, open and hung from the button at this place.
-  const [tablesAt, setTablesAt] = useState<DOMRect | null>(null)
-  const [paperOpen, setPaperOpen] = useState(false)
-  // A dish tapped with nobody picked, by name: the tables ask which table it is for.
-  const [askFor, setAskFor] = useState('')
+  const [menu, setMenu] = useState<MenuItem[]>([])
+  const [todaySlips, setTodaySlips] = useState<{ tab: Tab; lines: TabLine[] }[]>([])
+  const [loadingSlips, setLoadingSlips] = useState(true)
+  const [owingNames, setOwingNames] = useState<{ name: string; owed: number }[]>([])
 
-  // The loader reads the latest bookings without being rebuilt every time one changes.
-  const live = useRef({ bookings, rooms, venues, updateBooking })
-  useEffect(() => { live.current = { bookings, rooms, venues, updateBooking } })
+  // Paper slip draft state
+  const [day, setDay] = useState(todayIso)
+  const [mode, setMode] = useState<'walkin' | 'room'>('walkin')
+  const [guestName, setGuestName] = useState('')
+  const [laterOpen, setLaterOpen] = useState(false)
+  const [selectedBookingId, setSelectedBookingId] = useState('')
+  const [roomDropOpen, setRoomDropOpen] = useState(false)
+  const [lines, setLines] = useState<DraftLine[]>([])
+  const [dishQuery, setDishQuery] = useState('')
+  const [saving, setSaving] = useState(false)
 
-  // Every open slip and its lines, read again whenever a slip changes on any tablet.
-  const slips = useOpenSlips(live)
-  const { tabs, lines, loading, load } = slips
+  // Discounts
+  const [discounts, setDiscounts] = useState<AppliedDiscount[]>([])
+  const [discOpen, setDiscOpen] = useState(false)
+  const [discType, setDiscType] = useState<'percent' | 'flat'>('percent')
+  const [discVal, setDiscVal] = useState('')
+  const [discNote, setDiscNote] = useState('')
 
-  // …and whenever a guest in the hotel pays: the money is taken at the front desk.
-  const moneyKey = inHouseGuests(bookings).map(b => b.id + ':' + b.downpayment_paid + ':' + b.balance_due).join('|')
-  const firstMoney = useRef(true)
-  useEffect(() => {
-    if (firstMoney.current) { firstMoney.current = false; return }
-    queueMicrotask(() => void load())
-  }, [moneyKey, load])
+  // Payments (Billing Statement WritePayment pattern)
+  const [draftPayments, setDraftPayments] = useState<DraftPayment[]>([])
+  const [payPopOpen, setPayPopOpen] = useState(false)
 
-  // Every open slip, and the room being served while it has none yet — handed over from
-  // its booking's "Take orders". Which of them stand in the strip is `served`, below.
-  const people = useMemo<Served[]>(() => {
-    const tables: Served[] = tabs
-      .filter(t => !t.booking_id)
-      .map(t => {
-        const table = tableName(t.table_label)
-        return { key: 'tab:' + t.id, name: table || t.label || 'Walk-in', place: table ? t.label || '' : '', tab: t, booking: null }
-      })
-    // Room guests go in room order — the staff look for the room, not for who arrived first.
-    const guests: Served[] = inHouseGuests(bookings).map(b => ({
-      key: 'booking:' + b.id,
-      name: b.guest_name || 'Guest',
-      place: guestPlace(b, rooms, venues),
-      tab: tabs.find(t => t.booking_id === b.id) || null,
-      booking: b,
-      room: rooms.find(r => r.id === b.room_id)?.room_number,
-    })).filter(g => g.tab || g.key === selectedKey).sort((a, b) => (a.room ?? 999) - (b.room ?? 999))
-    return [...tables, ...guests]
-  }, [tabs, bookings, rooms, venues, selectedKey])
-
-  const selected = people.find(p => p.key === selectedKey) || null
-  const selectedBookingId = selected?.booking?.id || ''
-  const number = slipNumber(selected?.tab)
-
-  // The picked guest's earlier slips, read again whenever the open ones change.
-  useEffect(() => {
-    let cancelled = false
-    void (async () => {
-      let slips: OrderSlip[] = []
-      try {
-        if (selectedBookingId) slips = (await getSlipsForBooking(selectedBookingId)).filter(s => s.tab.status === 'closed')
-      } catch (err) {
-        console.error('Could not read the earlier order slips:', err)
+  // Customizable Quick-Add chips
+  const [quickIds, setQuickIds] = useState<string[] | null>(() => {
+    try {
+      const raw = localStorage.getItem(QUICK_STORAGE_KEY)
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        if (Array.isArray(parsed)) return parsed
       }
-      if (!cancelled) setEarlier(slips)
-    })()
-    return () => { cancelled = true }
-  }, [selectedBookingId, tabs])
+    } catch {
+      // ignore storage errors
+    }
+    return null
+  })
+  const [quickEditOpen, setQuickEditOpen] = useState(false)
+  const [quickEditFilter, setQuickEditFilter] = useState('')
 
-  // A room guest's food joins their bill the moment it is ordered: the booking's
-  // stored balance is put right here, so the calendar and "Who owes" do not wait
-  // for somebody to open that booking. It follows the save and never holds the till
-  // up; one balance is put right at a time, so the last order is the one that counts.
-  const balances = useRef<Promise<void>>(Promise.resolve())
-  const syncRoomBalance = (bookingId?: string) => {
-    if (!bookingId) return
-    balances.current = balances.current.then(async () => {
-      const hotel = live.current
-      const booking = hotel.bookings.find(b => b.id === bookingId)
-      if (!booking) return
-      try {
-        // The whole bill is priced again: its money is on its first room (`settleBill`).
-        const rows = await resettleWith(booking, {}, hotel.bookings, { rooms: hotel.rooms, venues: hotel.venues })
-        for (const b of rows) if (b.id !== booking.id || changedRows([booking], [b]).length > 0) await hotel.updateBooking(b)
-      } catch {
-        setError('The order is on the slip, but the room’s balance was not updated. Open the booking to put it right.')
-      }
-    })
-  }
-  const order = useTabOrder(slips, selected, syncRoomBalance)
+  // Phone slide-up bottom sheet & Room Front Desk Billing Statement
+  const [phoneSheetOpen, setPhoneSheetOpen] = useState(false)
+  const [roomBillBooking, setRoomBillBooking] = useState<Booking | null>(null)
 
-  // A dish tapped before there was a table goes onto the table picked next (it used to
-  // put nothing anywhere and say "Pick a table first"). It waits here until somebody is
-  // being served, then is added the ordinary way.
-  const pending = useRef<MenuItem[]>([])
-  const pickItemNow = useRef(order.pickItem)
-  useEffect(() => { pickItemNow.current = order.pickItem })
-  useEffect(() => {
-    const items = pending.current
-    if (items.length === 0 || !selected) return
-    pending.current = []
-    queueMicrotask(() => { items.forEach(item => pickItemNow.current(item)); setAskFor('') })
-  }, [selected])
-  const closeTables = () => { pending.current = []; setAskFor(''); setTablesAt(null) }
+  const dayRef = useRef<HTMLInputElement>(null)
+  const dishInputRef = useRef<HTMLInputElement>(null)
 
-  // Each slip as the desk sees it: what is saved, with what was tapped a moment ago
-  // and is still on its way laid over it. A stay's first order shows before its slip exists.
-  const shown = useMemo(() => {
-    const out: Record<string, TabLine[]> = {}
-    for (const p of people) {
-      const mine = order.waiting.filter(w => w.key === p.key).map(w => w.change)
-      out[p.key] = withChanges(p.tab ? lines[p.tab.id] || [] : [], mine, p.tab?.id).map(l => {
-        // What was sent or served a moment ago, never past what the row can hold.
-        const mark = marks[l.id]
-        if (!mark) return l
-        return {
-          ...l,
-          sent_qty: Math.min(Number(l.qty || 0), Math.max(Number(l.sent_qty || 0), mark.sent ?? 0)),
-          served_qty: Math.min(Number(l.ready_qty || 0), Math.max(Number(l.served_qty || 0), mark.served ?? 0)),
-        }
+  const refreshSlips = useCallback(() => {
+    const t = todayIso()
+    void Promise.all([readTodaySlips(t), readPayLaterNames()])
+      .then(([slips, names]) => {
+        setTodaySlips(slips)
+        setOwingNames(names)
       })
+      .catch(err => console.error('Could not load today slips:', err))
+      .finally(() => setLoadingSlips(false))
+  }, [])
+
+  useEffect(() => {
+    let alive = true
+    void getMenu()
+      .then(cats => {
+        if (!alive) return
+        const flat = cats.flatMap(c => c.items)
+        setMenu(flat)
+        setQuickIds(prev => {
+          if (prev !== null) return prev
+          const defaults = DEFAULT_QUICK_NAMES
+            .map(n => flat.find(m => m.name.toLowerCase() === n)?.id)
+            .filter((id): id is string => !!id)
+          return defaults.length > 0 ? defaults : flat.slice(0, 6).map(m => m.id)
+        })
+      })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [])
+
+  useEffect(() => {
+    refreshSlips()
+  }, [refreshSlips])
+
+  useRealtimeTabs(refreshSlips, false)
+
+  // Active stays for Room mode
+  const activeStays = useMemo(() => {
+    const t = todayIso()
+    const seen = new Set<string>()
+    const out: { booking: Booking; label: string; unitName: string }[] = []
+    for (const b of [...bookings].sort((a, z) => a.check_in.localeCompare(z.check_in))) {
+      if (b.status === 'blocked' || b.status === 'cancelled' || !b.guest_name?.trim() || stayStage(b, t) === 'after') continue
+      const first = groupOf(b, bookings)[0] || b
+      if (seen.has(first.id)) continue
+      seen.add(first.id)
+      const unitName =
+        rooms.find(r => r.id === first.room_id)?.name ||
+        venues.find(v => v.id === first.venue_id)?.name ||
+        'Room'
+      out.push({ booking: first, label: `${unitName} · ${first.guest_name}`, unitName })
     }
     return out
-  }, [people, lines, order.waiting, marks])
+  }, [bookings, rooms, venues])
 
-  // A mark is dropped once the saved row has caught up with it.
-  useEffect(() => {
-    const saved = Object.values(lines).flat()
-    const landed = Object.keys(marks).filter(id => {
-      const row = saved.find(l => l.id === id)
-      return row && Number(row.sent_qty || 0) >= (marks[id].sent ?? 0) && Number(row.served_qty || 0) >= (marks[id].served ?? 0)
-    })
-    if (landed.length === 0) return
-    queueMicrotask(() => setMarks(m => Object.fromEntries(Object.entries(m).filter(([id]) => !landed.includes(id)))))
-  }, [lines, marks])
-  const selectedLines = selected ? shown[selected.key] || [] : []
-  const selectedTotal = tabTotal(selectedLines)
+  const selectedStay = activeStays.find(s => s.booking.id === selectedBookingId) || activeStays[0] || null
 
-  // The strip: only what the restaurant still has something to do with (Sebastian,
-  // 2026-10-05). Every guest in the hotel used to stand in it whether or not they had
-  // ordered, which "feels like you're supposed to do something with them even when they
-  // don't yet". Then it was every open slip — and rooms still stood there with nothing on
-  // their slip, or with food served days before: "there's nothing to do so why are they
-  // showing up?" So:
-  //
-  //   * a table is here from its first dish until its bill is sent. With everything
-  //     served, the bill is still to send;
-  //   * a slip that belongs to a room is on that room's bill already, so it is here only
-  //     while a dish on it has not been carried out — not sent, cooking, or ready;
-  //   * a slip with nothing on it is not here at all;
-  //   * whoever is being served right now is always here.
-  const served = useMemo(() => people.filter(p => {
-    if (p.tab && billed.includes(p.tab.id)) return false
-    if (p.key === selectedKey) return true
-    const own = shown[p.key] || []
-    if (!p.booking) return own.length > 0
-    return own.some(l => newCount(l) + cookingCount(l) + readyCount(l) > 0)
-  }), [people, shown, selectedKey, billed])
+  // Totals & discounts
+  const subtotal = useMemo(() => lines.reduce((s, l) => s + l.price * l.qty, 0), [lines])
+  const offs = useMemo(() => discountOffs(discounts, subtotal), [discounts, subtotal])
+  const totalDiscount = useMemo(() => offs.reduce((s, v) => s + v, 0), [offs])
+  const total = Math.max(0, subtotal - totalDiscount)
+  const paidSum = useMemo(() => draftPayments.reduce((s, p) => s + p.amount, 0), [draftPayments])
+  const due = Math.max(0, total - paidSum)
+  const canAddPayment = mode === 'walkin' && due > 0 && lines.length > 0
 
-  // The slip as the database holds it: anything tapped a moment ago is saved first, so
-  // the kitchen is given — and the front desk is billed for — exactly the rows that are
-  // really there. Null when that save failed, which has already been said on screen.
-  const savedSlipOf = async (person: Served | null): Promise<{ tab: Tab | null; lines: TabLine[] } | null> => {
-    if (!person || !(await order.finish())) return null
-    const now = slips.latest()
-    const tab = (person.booking ? now.tabs.find(t => t.booking_id === person.booking?.id) : person.tab) || null
-    return { tab, lines: tab ? now.lines[tab.id] || [] : [] }
-  }
+  // Quick-add items
+  const quickItems = useMemo(
+    () => (quickIds || []).map(id => menu.find(m => m.id === id)).filter((m): m is MenuItem => !!m),
+    [quickIds, menu],
+  )
 
-  // "Send to kitchen" and "Served": one tap for the whole slip. The slips are read again
-  // when it lands, and a read that was already on its way is not allowed to overtake it.
-  // `only` is one dish's "Serve" on the slip; without it the whole slip's cooked food is served.
-  //
-  // The slip on screen is marked first, so the dishes move the moment the button is
-  // pressed; the save follows, and takes its marks back if it fails.
-  const kitchenStep = async (step: 'send' | 'served', only?: TabLine): Promise<boolean> => {
-    if (!selected) return false
-    const mine = (shown[selected.key] || []).filter(l => !only || l.id === only.id)
-    const marked = Object.fromEntries(mine.map(l => [l.id, step === 'send' ? { sent: Number(l.qty || 0) } : { served: Number(l.ready_qty || 0) }]))
-    setMarks(m => {
-      const next = { ...m }
-      for (const [id, mark] of Object.entries(marked)) next[id] = { ...next[id], ...mark }
+  const toggleQuickItem = (id: string) => {
+    setQuickIds(prev => {
+      const list = prev || []
+      const next = list.includes(id) ? list.filter(x => x !== id) : [...list, id]
+      try { localStorage.setItem(QUICK_STORAGE_KEY, JSON.stringify(next)) } catch { /* ignore */ }
       return next
     })
-    setError('')
-    const unmark = () => setMarks(m => Object.fromEntries(Object.entries(m).filter(([id]) => !(id in marked))))
-
-    const saved = await savedSlipOf(selected)
-    if (!saved) { unmark(); return false }
-    slips.beginSave()
-    try {
-      if (step === 'send') await markLinesSent(saved.lines)
-      else await markLinesServed(only ? saved.lines.filter(l => l.id === only.id) : saved.lines)
-      return true
-    } catch {
-      unmark()
-      setError(step === 'send'
-        ? 'The order was not sent to the kitchen. Please try again.'
-        : 'Could not mark that as served. Please try again.')
-      return false
-    } finally {
-      slips.endSave()
-    }
   }
 
-  // A table that was started and left with nothing ordered is closed again, so no slip
-  // sits open with nothing on it. Anything tapped a moment ago is saved first: a slip is
-  // only empty if it is empty in the database.
-  const tidyAway = (person: Served | null) => {
-    const tab = person?.tab
-    if (!tab || person.booking) return
-    void (async () => {
-      if (!(await order.finish())) return
-      if ((slips.latest().lines[tab.id] || []).length > 0) return
-      try {
-        await closeTab(tab.id)
-        await load()
-      } catch (err) {
-        // It is out of the strip either way; it only stays open in the database.
-        console.error('Could not close the empty order slip:', err)
+  // Dish suggestions
+  const dishHits = useMemo(() => {
+    const { query } = parseDish(dishQuery)
+    const q = query.toLowerCase()
+    if (!q) return []
+    const starts = (i: MenuItem) => i.name.toLowerCase().split(/[\s-]/).some(w => w.startsWith(q))
+    return menu
+      .filter(i => i.name.toLowerCase().includes(q))
+      .sort((a, b) => Number(starts(b)) - Number(starts(a)))
+      .slice(0, 6)
+  }, [menu, dishQuery])
+
+  // Pay-later name suggestions
+  const laterHits = useMemo(() => {
+    const q = guestName.trim().toLowerCase()
+    if (!q) return []
+    return owingNames.filter(o => o.name.toLowerCase().includes(q) && o.name.toLowerCase() !== q).slice(0, 5)
+  }, [owingNames, guestName])
+
+  const addDish = (item: MenuItem | null, rawLabel: string, qty = 1) => {
+    const cleanName = item ? item.name : rawLabel.trim().replace(/^./, c => c.toUpperCase())
+    if (!cleanName) return
+    setLines(prev => {
+      const idx = prev.findIndex(l => l.name.toLowerCase() === cleanName.toLowerCase() && l.price === (item ? Number(item.price) : 0))
+      if (idx >= 0) {
+        return prev.map((l, i) => (i === idx ? { ...l, qty: l.qty + qty } : l))
       }
-    })()
+      return [...prev, { key: randomUUID(), item: item || undefined, name: cleanName, price: item ? Number(item.price) : 0, qty }]
+    })
+    setDishQuery('')
+    dishInputRef.current?.focus()
   }
 
-  /** Who is being served changes — to another table, or to nobody. */
-  const pick = (key: string | null) => {
-    if (selected && selected.key !== key) tidyAway(selected)
-    setSelectedKey(key)
+  const stepQty = (key: string, delta: number) => {
+    setLines(prev => prev.flatMap(l => (l.key !== key ? [l] : l.qty + delta > 0 ? [{ ...l, qty: l.qty + delta }] : [])))
   }
 
-  // …and the same when the staff leave this screen with an empty table still picked.
-  const leaving = useRef(() => {})
-  useEffect(() => { leaving.current = () => tidyAway(selected) })
-  useEffect(() => () => leaving.current(), [])
-
-  // The tables close and the slip is titled with the new table at once; its slip is made
-  // behind that. A dish tapped in between waits and goes onto it.
-  const openDiner = async (name: string, table: string) => {
-    setTablesAt(null)
-    setOpening(tableName(table) || name || 'New table')
-    try {
-      const tab = await openTab({ label: name, tableLabel: table })
-      pick('tab:' + tab.id)
-      await load()
-    } catch {
-      pending.current = []
-      setAskFor('')
-      showToast('Could not open that order slip. Please try again.', 'error')
-    } finally {
-      setOpening('')
-    }
+  const handleDishKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter') return
+    const { qty, query } = parseDish(dishQuery)
+    if (!query) return
+    e.preventDefault()
+    if (dishHits.length > 0) addDish(dishHits[0], dishHits[0].name, qty)
+    else addDish(null, query, qty)
   }
 
-  /** A diner who sat down and ordered nothing: the empty slip is taken off the strip. */
-  const dropEmptySlip = async (tab: Tab) => {
-    try {
-      // A row taken off a moment ago is saved first, or it would land on a closed slip.
-      if (!(await order.finish())) return
-      await closeTab(tab.id)
-      setSelectedKey(null)
-      await load()
-    } catch {
-      setError('Could not remove that order slip. Please try again.')
-    }
+  const applyCustomDiscount = () => {
+    const val = Number(discVal)
+    if (!(val > 0)) return
+    setDiscounts(prev => [...prev, { type: discType, value: val, note: discNote.trim() || 'Discount' }])
+    setDiscVal('')
+    setDiscNote('')
+    setDiscOpen(false)
   }
 
-  // The bill leaves the restaurant (Sebastian, 2026-10-05: "send bill to front desk maybe
-  // after the guests finish eating or asks for a bill"). "Guest copy" and "Receive … at
-  // the front desk" stood here before: the restaurant has no printer, and nobody pays in
-  // it. This is the one step every till has between eating and paying — the bill has been
-  // asked for. The slip is closed to more orders and leaves this screen.
-  //
-  // **Where it goes is asked now, not when the table is started.** A guest with a room
-  // sits at a table like anybody else, and "not all guests want their bills added to the
-  // rooms": they pay now at the front desk, or it goes on their room to be paid before
-  // they check out.
-  const askForBill = async (person: Served, at: DOMRect) => {
-    const saved = await savedSlipOf(person)
-    if (!saved || !saved.tab || saved.lines.length === 0) return
-    // A dish the kitchen was never given would never be cooked.
-    if (saved.lines.some(l => newCount(l) > 0)) {
-      showToast('Send the new dishes to the kitchen first.', 'info')
+  const handleLogSlip = async () => {
+    if (!lines.length || saving) return
+    if (lines.some(l => !(l.price > 0))) {
+      showToast('Enter a price for off-menu items first.', 'error')
       return
     }
-    const bill = { person, tab: saved.tab, total: tabTotal(saved.lines), at }
-    if (!person.booking) { setBillFor(bill); return }
-
-    // A slip that was started for a room already belongs to it.
-    const ok = await askConfirm({
-      title: 'Add this to ' + person.place + '’s bill?',
-      message: [slipNumber(bill.tab), person.name].filter(Boolean).join(' · ') + ' — ' + peso(bill.total) +
-        '. It is paid at the front desk, any time before check-out. Nothing more can be ordered on this slip.',
-      confirmLabel: 'Add to the bill',
-    })
-    if (ok) closeBill(bill.tab.id, () => billOutTab(bill.tab.id), 'Added to ' + person.place + '’s bill · ' + peso(bill.total))
-  }
-
-  // The slip leaves the screen as the choice is made, and the bill is written behind it.
-  // If that fails the slip comes back, and it is said.
-  const closeBill = (tabId: string, write: () => Promise<void>, said: string) => {
-    setError('')
-    setBillFor(null)
-    setSheetOpen(false)
-    setSelectedKey(null)
-    setBilled(b => [...b, tabId])
-    showToast(said, 'success')
-    void (async () => {
-      slips.beginSave()
-      try {
-        await write()
-      } catch {
-        setBilled(b => b.filter(id => id !== tabId))
-        showToast('The bill was not sent. Please try again.', 'error')
-      } finally {
-        slips.endSave()
-      }
-    })()
-  }
-
-  const billToFrontDesk = () => {
-    if (!billFor) return
-    const bill = billFor
-    closeBill(bill.tab.id, () => billOutTab(bill.tab.id), 'Bill sent to the front desk · ' + peso(bill.total))
-  }
-
-  // Pay later (Sebastian, 2026-11-17): the table is freed and the desk keeps the bill under a name.
-  const billPayLater = (name: string) => {
-    if (!billFor) return
-    const bill = billFor
-    const table = tableName(bill.tab.table_label)
-    const who = name.trim() || bill.tab.label || table || 'Walk-in'
-    closeBill(bill.tab.id, () => payLaterTab(bill.tab.id, name), (table ? table + ' is free · ' : '') + who + ' pays later · ' + peso(bill.total))
-  }
-
-  // Onto a room: it asks first, by room and by name — a bill on the wrong guest's room is
-  // a mistake nobody notices until that guest checks out.
-  const billOntoRoom = async (guest: Booking, place: string) => {
-    if (!billFor) return
-    const bill = billFor
-    const ok = await askConfirm({
-      title: 'Add this to ' + place + '’s bill?',
-      message: [bill.person.name, slipNumber(bill.tab)].filter(Boolean).join(' · ') + ' — ' + peso(bill.total) +
-        ' goes on ' + (guest.guest_name || 'the guest') + '’s room. It is paid at the front desk, any time before check-out.',
-      confirmLabel: 'Add to the bill',
-    })
-    if (!ok) return
-    closeBill(bill.tab.id, async () => {
-      await billToRoom(bill.tab.id, guest.id)
-      syncRoomBalance(guest.id)
-    }, 'Added to ' + place + '’s bill · ' + peso(bill.total))
-  }
-
-  // The guests in the hotel, by room: the ones a bill may go on.
-  const roomGuests = inHouseGuests(bookings)
-    .map(booking => ({ booking, place: guestPlace(booking, rooms, venues), room: rooms.find(r => r.id === booking.room_id)?.room_number }))
-    .sort((a, b) => (a.room ?? 999) - (b.room ?? 999))
-
-  // Where each person's food has got to: how many dishes the kitchen has not been given,
-  // how many it is still cooking, and how many are cooked and waiting to be carried out.
-  const kitchen = useMemo(() => {
-    const out: Record<string, { fresh: number; cooking: number; ready: number; cooked: number }> = {}
-    for (const p of people) {
-      const own = shown[p.key] || []
-      out[p.key] = {
-        fresh: own.reduce((n, l) => n + newCount(l), 0),
-        cooking: own.reduce((n, l) => n + cookingCount(l), 0),
-        ready: own.reduce((n, l) => n + readyCount(l), 0),
-        cooked: own.reduce((n, l) => n + Number(l.ready_qty || 0), 0),
-      }
+    if (mode === 'room' && !selectedStay) {
+      showToast('Pick a room guest first.', 'error')
+      return
     }
-    return out
-  }, [people, shown])
-
-  // The cook finished something: whoever is taking orders is told, whichever slip they
-  // happen to have open. Said once, when the cooked count goes up.
-  const cookedBefore = useRef<Record<string, number> | null>(null)
-  useEffect(() => {
-    const before = cookedBefore.current
-    const now: Record<string, number> = {}
-    for (const p of people) {
-      now[p.key] = kitchen[p.key]?.cooked || 0
-      if (before && p.key in before && now[p.key] > before[p.key]) {
-        showToast([slipNumber(p.tab) || 'Order', p.name, p.place].filter(Boolean).join(' · ') + ' — ready to serve.', 'success')
-      }
+    if (mode === 'walkin' && draftPayments.length === 0 && !guestName.trim()) {
+      showToast('Enter a guest name or table # for unpaid tabs.', 'error')
+      return
     }
-    // Nothing is said about the first read: that food was cooked before this screen opened.
-    if (!loading) cookedBefore.current = now
-  }, [people, kitchen, loading])
 
-  const totals = Object.fromEntries(served.map(p => [p.key, tabTotal(shown[p.key] || [])]))
-  // Cooked and not yet carried out, on any table: the bell on the slip's title.
-  const readyAll = people.reduce((n, p) => n + (kitchen[p.key]?.ready || 0), 0)
-  // How many of each dish are on the slip, so the menu card marks its line.
-  const pickedCounts = selectedLines.reduce<Record<string, number>>((acc, l) => {
-    if (l.kind === 'charge' && !l.other_charge) acc[l.description] = (acc[l.description] || 0) + Number(l.qty || 1)
-    return acc
-  }, {})
-  const slipPanel = (person: Served, onClose: () => void) => (
-    <OrderSlipPanel
-      person={person}
-      number={number}
-      lines={selectedLines}
-      total={selectedTotal}
-      earlier={earlier}
-      errors={[order.saveError, error]}
-      ready={readyAll}
-      tablesOpen={!!tablesAt}
-      onTables={setTablesAt}
-      onClose={onClose}
-      onQty={(line, delta) => void order.changeQty(line, delta)}
-      onSendKitchen={() => kitchenStep('send')}
-      onServeLine={line => void kitchenStep('served', line)}
-      onCharge={order.addCharge}
-      onBill={at => void askForBill(person, at)}
-      onDropEmpty={tab => void dropEmptySlip(tab)}
-      onRemoveAll={() => void (async () => {
-        if (!(await order.removeAll(person.name))) return
-        // A table's emptied slip is closed, as an empty one is; a room's stays with the room.
-        if (!person.booking && person.tab) await dropEmptySlip(person.tab)
-      })()}
-    />
+    const who = mode === 'room' ? selectedStay!.booking.guest_name : (guestName.trim() || 'Walk-in')
+    const paidAt = day === todayIso() ? new Date().toISOString() : new Date(day + 'T12:00').toISOString()
+    const combinedDiscNote = discounts.map(d => discountLabel(d)).join(', ')
+
+    // Cap recorded payments so they never exceed the slip's post-discount total.
+    let remToPay = total
+    const cappedPayments = draftPayments
+      .map(p => {
+        const amt = Math.min(remToPay, p.amount)
+        remToPay = Math.max(0, remToPay - amt)
+        return { ...p, amount: amt }
+      })
+      .filter(p => p.amount > 0)
+
+    setSaving(true)
+    try {
+      const bookingId = mode === 'room' ? selectedStay!.booking.id : undefined
+      const saved = await savePaperSlip({
+        label: who,
+        dishes: lines.map(l => ({ menuItemId: l.item?.id, name: l.name, price: l.price, qty: l.qty })),
+        discount: totalDiscount > 0 ? totalDiscount : undefined,
+        discountNote: totalDiscount > 0 ? combinedDiscNote : undefined,
+        ...(bookingId
+          ? { bookingId }
+          : cappedPayments.length > 0
+            ? { payments: cappedPayments.map(p => ({ amount: p.amount, method: p.method, reference: p.reference, at: paidAt })) }
+            : { later: true }),
+      })
+
+      if (bookingId) {
+        const booking = bookings.find(b => b.id === bookingId)
+        if (booking) {
+          try {
+            const rows = await resettleWith(booking, {}, bookings, { rooms, venues })
+            for (const b of rows) {
+              if (b.id !== booking.id || changedRows([booking], [b]).length > 0) await updateBooking(b)
+            }
+          } catch {
+            showToast('Slip saved, but room balance could not be refreshed automatically.', 'error')
+          }
+        }
+      }
+
+      showToast(
+        bookingId
+          ? `${peso(saved.total)} charged to ${selectedStay!.unitName}`
+          : draftPayments.length === 0
+            ? `${peso(saved.total)} · ${who} logged as unpaid`
+            : due > 0
+              ? `Logged ${peso(paidSum)} paid (${peso(due)} remaining)`
+              : `Logged ${peso(saved.total)} · Paid`,
+        'success',
+      )
+
+      setLines([])
+      setGuestName('')
+      setDiscounts([])
+      setDraftPayments([])
+      setPayPopOpen(false)
+      setDiscOpen(false)
+      setDay(todayIso())
+      setMode('walkin')
+      refreshSlips()
+    } catch {
+      showToast('Could not log slip. Please try again.', 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  // Honest primary CTA copy & styling
+  let dockStatus: React.ReactNode = <span className="text-[12px] font-medium text-muted">Add dishes to start</span>
+  let logBtnClass = 'bg-card text-ink-600 border border-paper-400 hover:bg-paper-50 hover:text-ink-900'
+  let logBtnLabel = 'Log as unpaid'
+
+  if (mode === 'room') {
+    dockStatus = (
+      <div className="text-[12px] font-semibold text-gold-800 bg-gold-100 border border-gold-300 px-2.5 py-1.5 rounded-lg inline-flex items-center">
+        Charges to {selectedStay?.unitName || 'Room'} at checkout
+      </div>
+    )
+    logBtnClass = 'bg-ink-900 text-white hover:bg-[#303030]'
+    logBtnLabel = '✓ Charge to room'
+  } else if (lines.length > 0 && total > 0 && due === 0) {
+    dockStatus = (
+      <div className="text-[12px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1">
+        ✓ Paid in full
+      </div>
+    )
+    logBtnClass = 'bg-emerald-700 text-white hover:bg-emerald-600'
+    logBtnLabel = '✓ Log paid'
+  } else if (lines.length > 0 && paidSum > 0 && due > 0) {
+    dockStatus = (
+      <div className="text-[12px] font-bold text-danger-600 bg-danger-50 border border-danger-200 px-2.5 py-1 rounded-lg inline-flex items-center">
+        {peso(due)} remaining
+      </div>
+    )
+    logBtnClass = 'bg-ink-900 text-white hover:bg-[#303030]'
+    logBtnLabel = '✓ Log partial'
+  } else if (lines.length > 0) {
+    dockStatus = <span className="text-[12px] font-medium text-muted">Logs as unpaid tab</span>
+  }
+
+  const past = day !== todayIso()
+  const dayDate = new Date(day + 'T12:00')
+  const todayGrandTotal = useMemo(
+    () => todaySlips.reduce((sum, { lines: ls, tab }) => {
+      const pos = ls.filter(l => Number(l.amount || 0) >= 0).reduce((s, l) => s + Number(l.amount || 0), 0)
+      const neg = ls.filter(l => Number(l.amount || 0) < 0).reduce((s, l) => s + Math.abs(Number(l.amount || 0)), 0)
+      const recDisc = (tab.payment_records || []).reduce((s, r) => s + Number(r.discount || 0), 0)
+      return sum + Math.max(0, pos - Math.min(pos, neg + recDisc))
+    }, 0),
+    [todaySlips],
   )
 
   return (
-    <div className="flex flex-col gap-3 lg:gap-4 font-sans tall:flex-1 tall:min-h-0">
-      {/* No heading row. It held "Diners still to pay", the money the counter used to chase
-          when diners paid here; nobody pays in the restaurant any more (the front desk
-          lists them), so it was a figure nobody on this screen could act on. And the tab
-          bar already says where this is: on a tablet those lines belong to the menu. */}
-      {/* Where there is room, the order slip beside the menu card, on the right (Sebastian,
-          2026-10-08; it was on the left); each keeps to its own
-          height and scrolls inside it. Where there is not, the menu alone, with the order
-          docked under it. */}
-      <div className="grid gap-5 tall:flex-1 tall:min-h-0 tall:grid-rows-[minmax(0,1fr)] wide:grid-cols-[minmax(0,1fr)_clamp(300px,34vw,380px)]">
-        <section className="relative hidden wide:flex wide:order-last flex-col gap-3 min-h-[320px] self-start tall:max-h-full wide:sticky wide:top-[114px] bg-card border border-soft rounded-xl p-5">
-          {selected ? slipPanel(selected, () => pick(null)) : (
-            <>
-              <div className="shrink-0 flex items-start justify-between gap-2">
-                <TableButton label={opening || 'Pick a table'} ready={readyAll} open={!!tablesAt} onOpen={setTablesAt} />
-                <PaperSlipButton onOpen={() => setPaperOpen(true)} />
+    <div className="mx-auto max-w-[1180px] px-3 sm:px-5 pt-3 pb-20 lg:pb-10 font-sans">
+      <div className="lg:grid lg:grid-cols-[minmax(0,1.38fr)_minmax(320px,0.92fr)] lg:gap-[18px] lg:items-start">
+        {/* ── Paper Order Slip Card ── */}
+        <div className="bg-card border border-paper-300 rounded-xl shadow-sm overflow-visible relative">
+          {/* Header */}
+          <div className="px-4 py-3 border-b border-soft rounded-t-[11px] bg-page flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                title="Date on the slip"
+                onClick={() => { try { dayRef.current?.showPicker() } catch { dayRef.current?.focus() } }}
+                className={
+                  'relative w-[38px] h-[38px] rounded-lg bg-card border flex flex-col items-center justify-center leading-none cursor-pointer transition-colors ' +
+                  (past ? 'border-gold-400 bg-gold-100/50' : 'border-paper-300 hover:border-gold-400')
+                }
+              >
+                <span className="text-[9px] font-bold uppercase tracking-wider text-muted">
+                  {dayDate.toLocaleDateString('en-US', { month: 'short' })}
+                </span>
+                <span className="text-[15px] font-extrabold text-ink-900 mt-0.5">{dayDate.getDate()}</span>
+                <input
+                  ref={dayRef}
+                  type="date"
+                  value={day}
+                  max={todayIso()}
+                  aria-label="Date on slip"
+                  onChange={e => e.target.value && setDay(e.target.value)}
+                  className="absolute inset-0 opacity-0 cursor-pointer"
+                />
+              </button>
+              <div className="flex flex-col gap-0.5">
+                <span className="text-[12px] font-bold text-ink-900 font-mono tracking-wide">
+                  {past ? 'Backdated slip' : 'Today'}
+                </span>
+                <span className="text-[11.5px] text-muted">
+                  {mode === 'room' ? 'Room charge slip' : 'Paper order slip'}
+                </span>
               </div>
-              <div className="flex-1 grid place-content-center justify-items-center gap-2 py-8 text-[14px] text-muted">
-                <UtensilsCrossed className="w-12 h-12 text-paper-400" strokeWidth={1.2} />
-                Tap a dish on the menu
-              </div>
-            </>
-          )}
-        </section>
+            </div>
 
-        {/* The menu is always on screen, so a price can be read out without choosing
-            anybody. It used to be an empty box saying it would open later. A dish tapped
-            with nobody chosen opens the tables to ask which one it is for. */}
-        <div className="min-w-0 min-h-0 flex flex-col gap-2.5">
-          <MenuPicker
-            onPick={(item, from) => {
-              if (!selected) {
-                // A table is on its way: the dish waits for it.
-                if (opening) { pending.current.push(item); return }
-                const button = Array.from(document.querySelectorAll('[data-table-button]')).find(el => el.getClientRects().length > 0)
-                if (!button) return
-                pending.current = [item]
-                setAskFor(item.name)
-                setTablesAt(button.getBoundingClientRect())
-                return
-              }
-              order.pickItem(item)
-              // Two frames on: the dish's line is on the slip by then, and the dot lands on it.
-              requestAnimationFrame(() => requestAnimationFrame(() =>
-                flyDot(from, ['[data-slip-line="' + CSS.escape(item.name) + '"]', '[data-slip-dock]'])))
-            }}
-            counts={pickedCounts}
+            <div className="inline-flex bg-softbg border border-paper-300 rounded-lg p-0.5 gap-0.5">
+              <button
+                type="button"
+                onClick={() => { setMode('walkin'); setRoomDropOpen(false) }}
+                className={
+                  'px-3 py-1.5 rounded-md text-[12px] font-semibold cursor-pointer transition-all ' +
+                  (mode === 'walkin' ? 'bg-card text-ink-900 shadow-sm' : 'text-ink-600 hover:text-ink-900')
+                }
+              >
+                Walk-in
+              </button>
+              <button
+                type="button"
+                onClick={() => { setMode('room'); setPayPopOpen(false) }}
+                className={
+                  'px-3 py-1.5 rounded-md text-[12px] font-semibold cursor-pointer transition-all ' +
+                  (mode === 'room' ? 'bg-gold-100 text-gold-800 shadow-sm' : 'text-ink-600 hover:text-ink-900')
+                }
+              >
+                Room
+              </button>
+            </div>
+          </div>
+
+          {/* Guest / Room line */}
+          <div className="px-4 py-3 border-b border-soft relative">
+            {mode === 'walkin' ? (
+              <>
+                <input
+                  type="text"
+                  placeholder="Name or Table # (e.g. Sir Ben, Table 4)"
+                  value={guestName}
+                  onFocus={() => setLaterOpen(true)}
+                  onBlur={() => window.setTimeout(() => setLaterOpen(false), 150)}
+                  onChange={e => { setGuestName(e.target.value); setLaterOpen(true) }}
+                  className="w-full border-0 outline-none bg-transparent text-[16px] font-bold text-ink-900 placeholder:text-paper-500 placeholder:font-medium py-0.5"
+                />
+                {laterOpen && laterHits.length > 0 && (
+                  <div className="absolute left-4 right-4 top-[calc(100%-2px)] z-30 bg-card border border-paper-300 rounded-lg shadow-softLg p-1">
+                    {laterHits.map(h => (
+                      <button
+                        key={h.name}
+                        type="button"
+                        onMouseDown={() => { setGuestName(h.name); setLaterOpen(false) }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-md text-[12.5px] font-semibold text-ink-900 hover:bg-gold-100/60 flex justify-between cursor-pointer"
+                      >
+                        <span>{h.name}</span>
+                        <span className="font-mono text-danger-600">{peso(h.owed)} owed</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setRoomDropOpen(o => !o)}
+                  className="w-full border border-gold-300 bg-page text-gold-800 rounded-lg px-3 py-2 text-[13.5px] font-semibold flex items-center justify-between cursor-pointer"
+                >
+                  <span>{selectedStay ? selectedStay.label : 'No checked-in rooms'}</span>
+                  <span>▾</span>
+                </button>
+                {roomDropOpen && activeStays.length > 0 && (
+                  <div className="absolute left-4 right-4 top-[calc(100%-2px)] z-30 max-h-56 overflow-y-auto bg-card border border-paper-300 rounded-[10px] shadow-softLg p-1">
+                    {activeStays.map(s => (
+                      <button
+                        key={s.booking.id}
+                        type="button"
+                        onClick={() => { setSelectedBookingId(s.booking.id); setRoomDropOpen(false) }}
+                        className="w-full text-left px-2.5 py-2 rounded-md text-[13px] font-semibold text-ink-900 hover:bg-gold-100/60 flex justify-between cursor-pointer"
+                      >
+                        <span>{s.label}</span>
+                        <span className="text-[11.5px] text-muted">{s.booking.check_out}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          {/* Ledger Table */}
+          <div className="px-4 pt-1.5 pb-3.5">
+            <div className="grid grid-cols-[96px_1fr_96px] gap-2 py-2 border-b border-soft text-[10.5px] font-bold tracking-[0.08em] uppercase text-muted">
+              <span>Qty</span>
+              <span>Particulars</span>
+              <span className="text-right">Amount</span>
+            </div>
+
+            {lines.length === 0 ? (
+              <div className="py-7 text-center text-[13px] text-paper-500">
+                Tap quick-add chips or type a dish below
+              </div>
+            ) : (
+              lines.map(l => (
+                <div key={l.key} className="grid grid-cols-[96px_1fr_96px] gap-2 items-center py-2 border-b border-soft">
+                  <div className="inline-flex items-center bg-softbg border border-paper-300 rounded-[7px] h-7 overflow-hidden w-fit">
+                    <button
+                      type="button"
+                      onClick={() => stepQty(l.key, -1)}
+                      className="w-[26px] h-full text-[14px] font-semibold text-ink-600 hover:bg-paper-200 cursor-pointer"
+                    >
+                      −
+                    </button>
+                    <span className="w-[26px] text-center text-[12.5px] font-bold font-mono">{l.qty}</span>
+                    <button
+                      type="button"
+                      onClick={() => stepQty(l.key, 1)}
+                      className="w-[26px] h-full text-[14px] font-semibold text-ink-600 hover:bg-paper-200 cursor-pointer"
+                    >
+                      +
+                    </button>
+                  </div>
+
+                  <div className="min-w-0">
+                    <div className="text-[13.5px] font-semibold text-ink-900 truncate">{l.name}</div>
+                    {l.qty > 1 && l.price > 0 && (
+                      <div className="text-[11.5px] text-muted font-mono mt-0.5">@ {peso(l.price)}</div>
+                    )}
+                    {!l.item && l.price === 0 && (
+                      <div className="mt-1 inline-flex items-center gap-1 border-b border-dashed border-gold-400">
+                        <span className="text-[11px] font-bold text-muted">₱</span>
+                        <input
+                          type="number"
+                          min={1}
+                          autoFocus
+                          placeholder="Price"
+                          onChange={e => {
+                            const p = Math.max(0, Number(e.target.value || 0))
+                            setLines(prev => prev.map(x => (x.key === l.key ? { ...x, price: p } : x)))
+                          }}
+                          className="w-16 bg-transparent text-[12px] font-mono font-bold outline-none"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="text-right text-[13.5px] font-bold font-mono text-ink-900">
+                    {peso(l.qty * l.price)}
+                  </div>
+                </div>
+              ))
+            )}
+
+            {/* Totals Block (NO border-top line above Total!) */}
+            <div className="relative">
+              {discounts.length > 0 && (
+                <div className="pt-2">
+                  <div className="flex justify-between items-center py-1 text-[12.5px] text-ink-600">
+                    <span>Subtotal</span>
+                    <span className="font-mono">{peso(subtotal)}</span>
+                  </div>
+                  {discounts.map((d, idx) => (
+                    <div key={idx} className="flex justify-between items-center py-1 text-[12.5px] text-danger-600">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span>{discountLabel(d)}</span>
+                        <button
+                          type="button"
+                          title="Remove discount"
+                          onClick={() => setDiscounts(prev => prev.filter((_, i) => i !== idx))}
+                          className="text-muted hover:bg-danger-50 hover:text-danger-600 px-1 rounded cursor-pointer"
+                        >
+                          ×
+                        </button>
+                      </span>
+                      <span className="font-mono">−{peso(offs[idx])}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex justify-between items-baseline pt-2.5 pb-0.5">
+                <span className="text-[11.5px] font-bold tracking-[0.08em] uppercase text-ink-600">Total</span>
+                <div className="relative inline-flex items-baseline justify-end gap-2.5 flex-wrap">
+                  {lines.length > 0 && (
+                    <div className="inline-flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => { setPayPopOpen(false); setQuickEditOpen(false); setDiscOpen(o => !o) }}
+                        className="text-gold-800 text-[12px] font-bold min-h-8 px-2.5 py-1 rounded-md hover:bg-gold-100/50 hover:underline underline-offset-[3px] whitespace-nowrap cursor-pointer"
+                      >
+                        + Discount
+                      </button>
+                      {canAddPayment && (
+                        <button
+                          type="button"
+                          onClick={() => { setDiscOpen(false); setQuickEditOpen(false); setPayPopOpen(o => !o) }}
+                          className="text-gold-800 text-[12px] font-bold min-h-8 px-2.5 py-1 border-l border-paper-300 rounded-r-md hover:bg-gold-100/50 hover:underline underline-offset-[3px] whitespace-nowrap cursor-pointer"
+                        >
+                          + Payment
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {payPopOpen && (
+                    <WritePaymentPopover
+                      due={due}
+                      align="right"
+                      onClose={() => setPayPopOpen(false)}
+                      onSubmit={p => {
+                        setDraftPayments(prev => [...prev, { id: randomUUID(), ...p }])
+                        setPayPopOpen(false)
+                      }}
+                    />
+                  )}
+
+                  {discOpen && (
+                    <div className="absolute right-0 bottom-[calc(100%+8px)] w-[280px] max-w-[min(280px,calc(100vw-40px))] bg-card border border-paper-300 rounded-[10px] shadow-softLg p-3 z-[45]">
+                      <div className="text-[11.5px] font-bold uppercase tracking-wider text-muted mb-2 flex justify-between items-center">
+                        <span>Apply Discount</span>
+                        <button type="button" onClick={() => setDiscOpen(false)} className="text-muted hover:text-danger-600 px-1 cursor-pointer">×</button>
+                      </div>
+                      <div className="grid grid-cols-[68px_1fr] gap-1.5 mb-1.5">
+                        <div className="flex border border-paper-300 rounded-[7px] overflow-hidden bg-softbg">
+                          <button
+                            type="button"
+                            onClick={() => setDiscType('percent')}
+                            className={'flex-1 text-[12px] font-bold cursor-pointer ' + (discType === 'percent' ? 'bg-ink-900 text-white' : 'text-ink-600')}
+                          >
+                            %
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDiscType('flat')}
+                            className={'flex-1 text-[12px] font-bold cursor-pointer ' + (discType === 'flat' ? 'bg-ink-900 text-white' : 'text-ink-600')}
+                          >
+                            ₱
+                          </button>
+                        </div>
+                        <input
+                          type="number"
+                          autoFocus
+                          placeholder={discType === 'percent' ? 'e.g. 20' : 'e.g. 50'}
+                          value={discVal}
+                          onChange={e => setDiscVal(e.target.value)}
+                          className="w-full border border-paper-300 rounded-[7px] px-2 py-1.5 text-[12.5px] font-mono bg-page focus:bg-white focus:border-gold-500 outline-none"
+                        />
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Note (e.g. Senior citizen, Promo)"
+                        value={discNote}
+                        onChange={e => setDiscNote(e.target.value)}
+                        className="w-full border border-paper-300 rounded-[7px] px-2 py-1.5 text-[12.5px] bg-page focus:bg-white focus:border-gold-500 outline-none"
+                      />
+                      <div className="flex justify-end gap-1.5 mt-2">
+                        <button
+                          type="button"
+                          onClick={() => setDiscOpen(false)}
+                          className="border border-paper-300 bg-card text-ink-600 text-[12px] font-semibold px-2.5 py-1 rounded-md cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={applyCustomDiscount}
+                          className="border border-ink-900 bg-ink-900 text-white text-[12px] font-semibold px-2.5 py-1 rounded-md cursor-pointer"
+                        >
+                          Add
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {mode === 'walkin' && draftPayments.length > 0 ? (
+                    <span className="font-mono text-[13.5px] font-bold text-ink-900">{peso(total)}</span>
+                  ) : (
+                    <span className="font-mono text-[20px] font-extrabold text-ink-900 pb-0.5 border-b-[3px] border-double border-ink-900">
+                      {peso(total)}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {mode === 'walkin' && draftPayments.length > 0 && (
+                <>
+                  {draftPayments.map(p => (
+                    <div key={p.id} className="flex justify-between items-center py-1 text-[12.5px] text-emerald-700">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span>
+                          Paid · {p.method === 'Bank transfer' ? 'Bank' : p.method}
+                          {p.reference ? ` #${p.reference}` : ''}
+                        </span>
+                        <button
+                          type="button"
+                          title="Remove payment"
+                          onClick={() => setDraftPayments(prev => prev.filter(x => x.id !== p.id))}
+                          className="text-muted hover:bg-danger-50 hover:text-danger-600 px-1 rounded cursor-pointer"
+                        >
+                          ×
+                        </button>
+                      </span>
+                      <span className="font-mono">−{peso(p.amount)}</span>
+                    </div>
+                  ))}
+                  <div className="flex justify-between items-baseline pt-2 pb-0.5 mt-1 border-t border-paper-300">
+                    <span className="text-[11.5px] font-bold tracking-[0.08em] uppercase text-ink-600">
+                      {total > 0 && due === 0 ? 'Paid in full' : 'Balance due'}
+                    </span>
+                    <span
+                      className={
+                        'font-mono text-[20px] font-extrabold pb-0.5 border-b-[3px] border-double ' +
+                        (total > 0 && due === 0
+                          ? 'text-emerald-700 border-emerald-700'
+                          : 'text-ink-900 border-ink-900')
+                      }
+                    >
+                      {peso(due)}
+                    </span>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Bottom Dock */}
+          <div className="bg-softbg border-t border-paper-300 rounded-b-[11px] px-4 py-3 flex flex-col gap-2.5">
+            <div className="relative">
+              <div className="flex flex-wrap gap-1.5">
+                {quickItems.map(m => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => addDish(m, m.name, 1)}
+                    className="border border-paper-300 bg-card text-ink-900 text-[12px] font-semibold px-2.5 py-1 rounded-full inline-flex items-center gap-1 hover:border-gold-500 hover:bg-gold-100/50 active:scale-[0.97] transition-all cursor-pointer"
+                  >
+                    + {shortChipName(m.name)}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => { setDiscOpen(false); setPayPopOpen(false); setQuickEditOpen(o => !o) }}
+                  className={
+                    'border border-dashed text-[12px] font-semibold px-2.5 py-1 rounded-full inline-flex items-center gap-1 cursor-pointer transition-colors ' +
+                    (quickEditOpen
+                      ? 'border-gold-500 bg-gold-100/60 text-gold-800'
+                      : 'border-paper-400 bg-transparent text-ink-600 hover:border-gold-500 hover:bg-gold-100/50 hover:text-gold-800')
+                  }
+                >
+                  ✎ Edit
+                </button>
+              </div>
+
+              {quickEditOpen && (
+                <div className="absolute left-0 bottom-[calc(100%+8px)] w-[296px] max-w-[calc(100%-4px)] bg-card border border-paper-300 rounded-[10px] shadow-softLg p-2.5 z-[45]">
+                  <div className="flex items-center justify-between mb-2">
+                    <div>
+                      <span className="text-[11.5px] font-bold text-ink-900">Quick-add items</span>
+                      <span className="text-[11px] font-semibold text-muted ml-1.5">{(quickIds || []).length} pinned</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => { setQuickEditOpen(false); setQuickEditFilter('') }}
+                      className="bg-ink-900 text-white text-[12px] font-semibold px-2.5 py-1 rounded-md cursor-pointer"
+                    >
+                      Done
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    autoFocus
+                    placeholder="Filter menu..."
+                    value={quickEditFilter}
+                    onChange={e => setQuickEditFilter(e.target.value)}
+                    className="w-full border border-paper-300 rounded-[7px] px-2.5 py-1.5 text-[12.5px] bg-page focus:bg-white focus:border-gold-500 outline-none"
+                  />
+                  <div className="mt-1.5 max-h-[220px] overflow-y-auto border-t border-soft">
+                    {menu
+                      .filter(m => !quickEditFilter.trim() || m.name.toLowerCase().includes(quickEditFilter.trim().toLowerCase()))
+                      .map(m => {
+                        const pinned = (quickIds || []).includes(m.id)
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => toggleQuickItem(m.id)}
+                            className="w-full border-b border-dotted border-paper-300 last:border-b-0 py-1.5 px-1 flex items-center justify-between gap-2 text-left text-[12.5px] text-ink-900 hover:bg-gold-100/50 cursor-pointer"
+                          >
+                            <span className="inline-flex items-center gap-2 min-w-0">
+                              <span
+                                className={
+                                  'w-[18px] h-[18px] rounded-[5px] border-[1.5px] grid place-items-center text-[11px] font-extrabold shrink-0 ' +
+                                  (pinned ? 'bg-ink-900 border-ink-900 text-gold-300' : 'border-paper-400 text-transparent')
+                                }
+                              >
+                                ✓
+                              </span>
+                              <span className={pinned ? 'font-bold truncate' : 'truncate'}>{m.name}</span>
+                            </span>
+                            <span className="font-mono text-[11.5px] text-muted shrink-0">{peso(m.price)}</span>
+                          </button>
+                        )
+                      })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="relative">
+              <input
+                ref={dishInputRef}
+                type="text"
+                placeholder="+ Dish, e.g. 2 sisig or calamares"
+                value={dishQuery}
+                onChange={e => setDishQuery(e.target.value)}
+                onKeyDown={handleDishKeyDown}
+                className="w-full border border-paper-300 bg-card rounded-[9px] px-3 py-2 text-[13.5px] text-ink-900 outline-none focus:border-gold-500"
+              />
+              {dishHits.length > 0 && (
+                <div className="absolute left-0 right-0 bottom-[calc(100%+4px)] bg-card border border-paper-300 rounded-[9px] shadow-softLg z-[35] p-1 max-h-[210px] overflow-y-auto">
+                  {dishHits.map(m => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => addDish(m, m.name, parseDish(dishQuery).qty)}
+                      className="w-full px-2.5 py-1.5 rounded-md flex justify-between text-[13px] font-semibold text-ink-900 hover:bg-gold-100/50 cursor-pointer"
+                    >
+                      <span>{m.name}</span>
+                      <span className="font-mono text-muted">{peso(m.price)}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              {dockStatus}
+              <button
+                type="button"
+                disabled={lines.length === 0 || saving}
+                onClick={() => void handleLogSlip()}
+                className={
+                  'h-9 px-4 rounded-lg text-[12.5px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer active:scale-[0.98] transition-all disabled:bg-[#B9B0A2] disabled:border-transparent disabled:text-white disabled:cursor-not-allowed ' +
+                  logBtnClass
+                }
+              >
+                {saving ? 'Saving...' : logBtnLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* ── PC Right Column: Logged Today ── */}
+        <div className="hidden lg:block">
+          <LoggedTodayPanel
+            slips={todaySlips}
+            bookings={bookings}
+            rooms={rooms}
+            venues={venues}
+            loading={loadingSlips}
+            onRefresh={refreshSlips}
+            onOpenRoomBill={b => setRoomBillBooking(b)}
           />
-          {selected && (
-            <OffMenuOrder
-              open={order.showOther}
-              onOpen={() => order.setShowOther(true)}
-              error={order.error}
-              onAdd={order.addWritten}
-            />
-          )}
-          {selected && !order.showOther && order.error && <p role="alert" className="text-[13px] font-medium text-danger-600">{order.error}</p>}
-          {/* The slip is out of sight here, so what went wrong with it is said by the menu. */}
-          {(order.saveError || error) && !sheetOpen && (
-            <p role="alert" className="wide:hidden text-[13px] font-medium text-danger-600">{order.saveError || error}</p>
-          )}
         </div>
       </div>
 
-      <OrderDock
-        person={selected}
-        number={number}
-        lines={selectedLines}
-        total={selectedTotal}
-        idleLabel={opening || 'Pick a table'}
-        ready={readyAll}
-        tablesOpen={!!tablesAt}
-        onTables={setTablesAt}
-        onOpen={() => setSheetOpen(true)}
-        onSendKitchen={() => void kitchenStep('send').then(sent => { if (sent) showToast('Sent to the kitchen.', 'success') })}
-        onServed={() => void kitchenStep('served')}
-        onBill={at => { if (selected) void askForBill(selected, at) }}
-        onPaper={() => setPaperOpen(true)}
-      />
-      {paperOpen && <PaperSlip onClose={() => setPaperOpen(false)} />}
-      {sheetOpen && selected && (
-        <OrderSheet onClose={() => setSheetOpen(false)}>
-          {slipPanel(selected, () => setSheetOpen(false))}
-        </OrderSheet>
+      {/* ── Phone Sticky Bottom Bar + Slide-up Bottom Sheet ── */}
+      <div className="lg:hidden fixed inset-x-0 bottom-0 z-40 bg-card border-t border-paper-300 shadow-[0_-6px_20px_rgba(28,28,28,0.08)]">
+        <button
+          type="button"
+          onClick={() => setPhoneSheetOpen(true)}
+          className="w-full px-4 py-3 flex items-center justify-between text-[13px] font-bold text-ink-900 cursor-pointer"
+        >
+          <span>{todaySlips.length} slips logged today</span>
+          <span className="font-mono">{peso(todayGrandTotal)} ⌃</span>
+        </button>
+      </div>
+
+      {phoneSheetOpen && (
+        <div
+          onClick={e => { if (e.target === e.currentTarget) setPhoneSheetOpen(false) }}
+          className="lg:hidden fixed inset-0 z-50 bg-ink-900/45 flex flex-col justify-end animate-in fade-in duration-150"
+        >
+          <div className="bg-card rounded-t-[18px] h-[82vh] flex flex-col shadow-[0_-10px_28px_rgba(28,28,28,0.18)] overflow-hidden animate-in slide-in-from-bottom duration-200">
+            <div className="w-9 h-1 rounded-full bg-paper-400 mx-auto mt-2 mb-0.5 shrink-0" />
+            <div className="px-3.5 py-2 border-b border-soft flex items-center justify-between shrink-0">
+              <span className="text-[13px] font-bold text-ink-900">Today's slips</span>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => setPhoneSheetOpen(false)}
+                className="w-7 h-7 rounded-full bg-softbg text-ink-600 grid place-items-center text-[15px] cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto">
+              <LoggedTodayPanel
+                inSheet
+                slips={todaySlips}
+                bookings={bookings}
+                rooms={rooms}
+                venues={venues}
+                loading={loadingSlips}
+                onRefresh={refreshSlips}
+                onOpenRoomBill={b => { setPhoneSheetOpen(false); setRoomBillBooking(b) }}
+              />
+            </div>
+          </div>
+        </div>
       )}
 
-      {tablesAt && (
-        <TablesPopup
-          anchor={tablesAt}
-          served={served}
-          selectedKey={selectedKey}
-          totals={totals}
-          kitchen={kitchen}
-          askFor={askFor}
-          onPick={person => { pick(person.key); setError(''); setTablesAt(null) }}
-          onStart={(table, name) => void openDiner(name, table)}
-          onClose={closeTables}
-        />
-      )}
-
-      {billFor && (
-        <BillPicker
-          anchor={billFor.at}
-          title={[billFor.person.name, slipNumber(billFor.tab)].filter(Boolean).join(' · ')}
-          total={billFor.total}
-          guests={roomGuests}
-          onFrontDesk={billToFrontDesk}
-          onRoom={(guest, place) => void billOntoRoom(guest, place)}
-          onPayLater={billPayLater}
-          name={billFor.tab.label}
-          onClose={() => setBillFor(null)}
+      {/* ── Front Desk Room Billing Statement ── */}
+      {roomBillBooking && (
+        <WorkingBill
+          booking={roomBillBooking}
+          onClose={() => {
+            setRoomBillBooking(null)
+            refreshSlips()
+          }}
         />
       )}
     </div>

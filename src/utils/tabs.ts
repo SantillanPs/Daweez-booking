@@ -508,6 +508,12 @@ export async function savePaperSlip(input: {
   dishes: { menuItemId?: string | null; name: string; price: number; qty: number }[]
   /** Paid now: how, and the moment it counts as paid. */
   paid?: { method: string; at: string }
+  /** One or more payments recorded on the slip (supports partial & split payments). */
+  payments?: { amount: number; method: string; reference?: string; at?: string }[]
+  /** Total discount amount in pesos taken off the slip. */
+  discount?: number
+  /** Discount description, e.g. `Senior citizen (20%)`. */
+  discountNote?: string
   /** Or onto this booking's bill. */
   bookingId?: string
   /** Or onto the front desk's Pay later list, under `label` (Sebastian, 2026-11-17: "add a pay later for the paper slip"). */
@@ -527,15 +533,115 @@ export async function savePaperSlip(input: {
   await markLinesSent(saved.lines)
   await markLinesReady(saved.lines.map(l => ({ id: l.id, qty: Number(l.qty || 0) })))
   await markLinesServed(saved.lines.map(l => ({ ...l, ready_qty: l.qty })))
-  const total = tabTotal(saved.lines)
+  const rawTotal = tabTotal(saved.lines)
+  const disc = money(Math.min(rawTotal, Math.max(0, Number(input.discount || 0))))
+  const total = money(Math.max(0, rawTotal - disc))
+
   if (input.bookingId) {
+    if (disc > 0) {
+      const { error: discErr } = await supabase.from('tab_lines').insert({
+        id: randomUUID(),
+        tab_id: saved.tab.id,
+        description: input.discountNote?.trim() || 'Discount',
+        qty: 1,
+        unit_price: -disc,
+        amount: -disc,
+        kind: 'correction',
+        other_charge: true,
+        sent_qty: 1,
+        ready_qty: 1,
+        served_qty: 1,
+        sent_at: at,
+        created_at: at,
+      })
+      if (discErr) throw discErr
+    }
     await billToRoom(saved.tab.id, input.bookingId)
     return { tab: saved.tab, total }
   }
-  if (input.later) {
+
+  if (input.payments && input.payments.length > 0) {
+    const used = [...(await usedReceiptNumbers())]
+    const records: PaymentRecord[] = input.payments.map((p, idx) => {
+      const rn = nextTabReceiptNumber(used)
+      used.push(rn)
+      return {
+        id: randomUUID(),
+        amount: money(p.amount),
+        method: p.method,
+        reference: p.reference?.trim() || undefined,
+        paid_at: p.at || at,
+        receipt_number: rn,
+        ...(idx === 0 && disc > 0 ? { discount: disc, discount_note: input.discountNote?.trim() || undefined } : {}),
+      }
+    })
+    const paidSum = money(records.reduce((s, r) => s + Number(r.amount || 0), 0))
+    const settled = paidSum >= total
+    const last = records[records.length - 1]
+    const now = new Date().toISOString()
+    const { error } = await supabase.from('tabs').update({
+      payment_records: records,
+      status: 'closed',
+      closed_at: now,
+      billed_at: now,
+      ...(settled
+        ? { paid_at: last.paid_at, paid_receipt_number: last.receipt_number }
+        : { pay_later_at: now }),
+    }).eq('id', saved.tab.id)
+    if (error) throw error
+    return { tab: saved.tab, total, receipt: last.receipt_number }
+  }
+
+  if (input.later || (input.payments && input.payments.length === 0 && !input.paid)) {
     await payLaterTab(saved.tab.id, input.label)
+    if (disc > 0) {
+      const discRecord: PaymentRecord = {
+        id: randomUUID(),
+        amount: 0,
+        method: 'Discount',
+        paid_at: at,
+        discount: disc,
+        discount_note: input.discountNote?.trim() || undefined,
+      }
+      const { error } = await supabase.from('tabs').update({ payment_records: [discRecord] }).eq('id', saved.tab.id)
+      if (error) throw error
+    }
     return { tab: saved.tab, total }
   }
-  const record = await settleTab({ tab: saved.tab, amount: total, method: input.paid?.method || 'Cash', paidAt: input.paid?.at })
+
+  const record = await settleTab({
+    tab: saved.tab,
+    amount: total,
+    method: input.paid?.method || 'Cash',
+    paidAt: input.paid?.at,
+    discount: disc > 0 ? disc : undefined,
+    discountNote: disc > 0 ? input.discountNote?.trim() || undefined : undefined,
+  })
   return { tab: saved.tab, total, receipt: record.receipt_number }
+}
+
+/**
+ * Today's logged restaurant slips (walk-in paid, walk-in partial/later, and room-charged),
+ * newest first, excluding hand-written Cash Flow sales and empty tabs.
+ */
+export async function readTodaySlips(dayIso: string): Promise<{ tab: Tab; lines: TabLine[] }[]> {
+  const startIso = new Date(dayIso + 'T00:00:00').toISOString()
+  const { data, error } = await supabase
+    .from('tabs')
+    .select('*, tab_lines(*)')
+    .gte('opened_at', startIso)
+    .order('created_at', { ascending: false })
+    .order('created_at', { referencedTable: 'tab_lines', ascending: true })
+  if (error) throw error
+
+  const out: { tab: Tab; lines: TabLine[] }[] = []
+  for (const row of (data || []) as (Tab & { tab_lines?: TabLine[] })[]) {
+    const { tab_lines, ...tab } = row
+    const own = tab_lines || []
+    if (own.length === 0) continue
+    const records = tab.payment_records || []
+    if (records.length > 0 && records.every(r => r.by_hand)) continue
+    out.push({ tab, lines: own })
+  }
+  return out
 }
