@@ -808,7 +808,7 @@ export function RestaurantTab() {
                       <button
                         type="button"
                         onClick={() => { setPayPopOpen(false); setQuickEditOpen(false); setDiscOpen(o => !o) }}
-                        className="text-gold-800 text-[12px] font-bold min-h-8 px-2.5 py-1 rounded-md hover:bg-gold-100/50 hover:underline underline-offset-[3px] whitespace-nowrap cursor-pointer"
+                        className="text-danger-600 text-[12px] font-bold min-h-8 px-2.5 py-1 rounded-md hover:bg-danger-50 hover:underline underline-offset-[3px] whitespace-nowrap cursor-pointer"
                       >
                         + Discount
                       </button>
@@ -816,7 +816,7 @@ export function RestaurantTab() {
                         <button
                           type="button"
                           onClick={() => { setDiscOpen(false); setQuickEditOpen(false); setPayPopOpen(o => !o) }}
-                          className="text-gold-800 text-[12px] font-bold min-h-8 px-2.5 py-1 border-l border-paper-300 rounded-r-md hover:bg-gold-100/50 hover:underline underline-offset-[3px] whitespace-nowrap cursor-pointer"
+                          className="text-emerald-700 text-[12px] font-bold min-h-8 px-2.5 py-1 border-l border-paper-300 rounded-r-md hover:bg-emerald-50 hover:underline underline-offset-[3px] whitespace-nowrap cursor-pointer"
                         >
                           + Payment
                         </button>
