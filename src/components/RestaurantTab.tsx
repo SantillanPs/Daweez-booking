@@ -82,11 +82,14 @@ export function RestaurantTab() {
   const [mode, setMode] = useState<'walkin' | 'room'>('walkin')
   const [guestName, setGuestName] = useState('')
   const [laterOpen, setLaterOpen] = useState(false)
+  const [laterActiveIdx, setLaterActiveIdx] = useState(0)
   const [selectedBookingId, setSelectedBookingId] = useState('')
   const [roomQuery, setRoomQuery] = useState('')
   const [roomDropOpen, setRoomDropOpen] = useState(false)
+  const [roomActiveIdx, setRoomActiveIdx] = useState(0)
   const [lines, setLines] = useState<DraftLine[]>([])
   const [dishQuery, setDishQuery] = useState('')
+  const [dishActiveIdx, setDishActiveIdx] = useState(0)
   const [saving, setSaving] = useState(false)
 
   // Discounts
@@ -245,6 +248,7 @@ export function RestaurantTab() {
       return [...prev, { key: randomUUID(), item: item || undefined, name: cleanName, price: item ? Number(item.price) : 0, qty }]
     })
     setDishQuery('')
+    setDishActiveIdx(0)
     dishInputRef.current?.focus()
   }
 
@@ -253,11 +257,27 @@ export function RestaurantTab() {
   }
 
   const handleDishKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown' && dishHits.length > 0) {
+      e.preventDefault()
+      setDishActiveIdx(i => (i + 1) % dishHits.length)
+      return
+    }
+    if (e.key === 'ArrowUp' && dishHits.length > 0) {
+      e.preventDefault()
+      setDishActiveIdx(i => (i - 1 + dishHits.length) % dishHits.length)
+      return
+    }
+    if (e.key === 'Escape') {
+      setDishQuery('')
+      setDishActiveIdx(0)
+      return
+    }
     if (e.key !== 'Enter') return
     const { qty, query } = parseDish(dishQuery)
     if (!query) return
     e.preventDefault()
-    if (dishHits.length > 0) addDish(dishHits[0], dishHits[0].name, qty)
+    const picked = dishHits[dishActiveIdx] || dishHits[0]
+    if (picked) addDish(picked, picked.name, qty)
     else addDish(null, query, qty)
   }
 
@@ -529,30 +549,53 @@ export function RestaurantTab() {
         </button>
       </div>
 
-      <div className={slipOpen ? 'lg:grid lg:grid-cols-[420px_minmax(0,1fr)] lg:gap-[18px] lg:items-start' : ''}>
-        {/* ── Paper Order Slip Card (always visible on Phone; slide-in on PC) ── */}
+      <div className={slipOpen ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_420px] lg:gap-[18px] lg:items-start' : ''}>
+        {/* ── PC Unified Order Ledger (Left) ── */}
+        <div className="hidden lg:block min-w-0">
+          <UnifiedOrdersLedger
+            slips={slips}
+            bookings={bookings}
+            allBookings={allBookings}
+            rooms={rooms}
+            venues={venues}
+            loading={loadingSlips}
+            failed={failedSlips}
+            scope={scope}
+            onScopeChange={setScope}
+            statusFilter={statusFilter}
+            onStatusFilterChange={setStatusFilter}
+            onLoadEarlier={() => setDays(d => d + 14)}
+            onRefresh={refreshSlips}
+            onOpenRoomBill={b => setRoomBillBooking(b)}
+            hideTopSummary
+            stackDetail={slipOpen}
+          />
+        </div>
+
+        {/* ── Paper Order Slip Card (always visible on Phone; slide-in on RIGHT on PC) ── */}
         <div
           className={
             (slipOpen ? 'block ' : 'lg:hidden ') +
             'bg-card border border-paper-300 rounded-xl shadow-sm overflow-visible relative lg:sticky lg:top-[116px]'
           }
         >
-          {/* Header + Guest / Room section (warm paper surface clearly separated from white items ledger) */}
-          <div className="px-4 py-3 rounded-t-[11px] bg-page flex items-center justify-between gap-3">
+          {/* Option 1 Gold Crown Bar + Charcoal Header */}
+          <div className="h-[3px] bg-gold-400 rounded-t-[11px]" />
+          <div className="px-4 py-3 bg-ink-900 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 title="Date on the slip"
                 onClick={() => { try { dayRef.current?.showPicker() } catch { dayRef.current?.focus() } }}
                 className={
-                  'relative w-[38px] h-[38px] rounded-lg bg-card border flex flex-col items-center justify-center leading-none cursor-pointer transition-colors ' +
-                  (past ? 'border-gold-400 bg-gold-100/50' : 'border-paper-300 hover:border-gold-400')
+                  'relative w-[38px] h-[38px] rounded-lg bg-[#242424] border flex flex-col items-center justify-center leading-none cursor-pointer transition-colors ' +
+                  (past ? 'border-gold-400' : 'border-gold-400/45 hover:border-gold-400')
                 }
               >
-                <span className="text-[9px] font-bold uppercase tracking-wider text-muted">
+                <span className="text-[9px] font-bold uppercase tracking-wider text-gold-400">
                   {dayDate.toLocaleDateString('en-US', { month: 'short' })}
                 </span>
-                <span className="text-[15px] font-extrabold text-ink-900 mt-0.5">{dayDate.getDate()}</span>
+                <span className="text-[15px] font-extrabold text-white mt-0.5">{dayDate.getDate()}</span>
                 <input
                   ref={dayRef}
                   type="date"
@@ -564,33 +607,39 @@ export function RestaurantTab() {
                 />
               </button>
               <div className="flex flex-col gap-0.5">
-                <span className="text-[12px] font-bold text-ink-900 font-mono tracking-wide">
+                <span className="text-[12.5px] font-bold text-white font-mono tracking-wide">
                   {past ? 'Backdated slip' : 'Today'}
                 </span>
-                <span className="text-[11.5px] text-muted">
+                <span className="text-[11.5px] text-[#B8B2A6]">
                   {mode === 'room' ? 'Room charge slip' : 'Paper order slip'}
                 </span>
               </div>
             </div>
 
             <div className="flex items-center gap-1.5">
-              <div className="inline-flex bg-softbg border border-paper-300 rounded-lg p-0.5 gap-0.5">
+              <div className="inline-flex bg-[#2A2A2A] border border-[#3D3D3D] rounded-lg p-0.5 gap-0.5">
                 <button
                   type="button"
                   onClick={() => { setMode('walkin'); setRoomDropOpen(false) }}
                   className={
-                    'px-3 py-1.5 rounded-md text-[12px] font-semibold cursor-pointer transition-all ' +
-                    (mode === 'walkin' ? 'bg-card text-ink-900 shadow-sm' : 'text-ink-600 hover:text-ink-900')
+                    'px-2.5 py-1.5 rounded-md text-[12px] cursor-pointer transition-all ' +
+                    (mode === 'walkin' ? 'bg-gold-400 text-ink-900 font-bold shadow-sm' : 'text-[#B8B2A6] font-semibold hover:text-white')
                   }
                 >
                   Walk-in
                 </button>
                 <button
                   type="button"
-                  onClick={() => { setMode('room'); setPayPopOpen(false); setSelectedBookingId(''); setRoomQuery('') }}
+                  onClick={() => {
+                    setMode('room')
+                    setPayPopOpen(false)
+                    setSelectedBookingId('')
+                    setRoomQuery('')
+                    setRoomActiveIdx(0)
+                  }}
                   className={
-                    'px-3 py-1.5 rounded-md text-[12px] font-semibold cursor-pointer transition-all ' +
-                    (mode === 'room' ? 'bg-card text-ink-900 shadow-sm' : 'text-ink-600 hover:text-ink-900')
+                    'px-2.5 py-1.5 rounded-md text-[12px] cursor-pointer transition-all ' +
+                    (mode === 'room' ? 'bg-gold-400 text-ink-900 font-bold shadow-sm' : 'text-[#B8B2A6] font-semibold hover:text-white')
                   }
                 >
                   Room
@@ -600,7 +649,7 @@ export function RestaurantTab() {
                 <button
                   type="button"
                   onClick={() => setSlipOpen(false)}
-                  className="hidden lg:inline-flex items-center h-8 px-2.5 rounded-lg border border-paper-300 bg-card text-[12px] font-bold text-ink-600 hover:border-ink-900 hover:text-ink-900 cursor-pointer"
+                  className="hidden lg:inline-flex items-center h-8 px-2.5 rounded-lg border border-[#3D3D3D] bg-[#242424] text-[11.5px] font-semibold text-[#D4CFC4] hover:border-gold-400 hover:text-white cursor-pointer"
                 >
                   ✕ Close
                 </button>
@@ -609,28 +658,55 @@ export function RestaurantTab() {
           </div>
 
           {/* Guest / Room line */}
-          <div className="px-4 pb-3 bg-page border-b border-paper-300 relative">
+          <div className="px-4 pt-2.5 pb-3 bg-page border-b border-paper-300 relative">
             {mode === 'walkin' ? (
               <>
                 <input
                   type="text"
                   placeholder="Name or Table # (e.g. Sir Ben, Table 4)"
                   value={guestName}
-                  onFocus={() => setLaterOpen(true)}
+                  onFocus={() => { setLaterOpen(true); setLaterActiveIdx(0) }}
                   onBlur={() => window.setTimeout(() => setLaterOpen(false), 150)}
-                  onChange={e => { setGuestName(e.target.value); setLaterOpen(true) }}
+                  onChange={e => { setGuestName(e.target.value); setLaterOpen(true); setLaterActiveIdx(0) }}
+                  onKeyDown={e => {
+                    if (!laterOpen || laterHits.length === 0) return
+                    if (e.key === 'ArrowDown') {
+                      e.preventDefault()
+                      setLaterActiveIdx(i => (i + 1) % laterHits.length)
+                    } else if (e.key === 'ArrowUp') {
+                      e.preventDefault()
+                      setLaterActiveIdx(i => (i - 1 + laterHits.length) % laterHits.length)
+                    } else if (e.key === 'Enter') {
+                      e.preventDefault()
+                      const pick = laterHits[laterActiveIdx] || laterHits[0]
+                      if (pick) { setGuestName(pick.name); setLaterOpen(false) }
+                    } else if (e.key === 'Escape') {
+                      setLaterOpen(false)
+                    }
+                  }}
                   className="w-full bg-card border border-paper-300 focus:border-gold-400 rounded-[9px] px-3 py-2 outline-none text-[15px] font-bold text-ink-900 placeholder:text-paper-500 placeholder:font-medium transition-colors"
                 />
                 {laterOpen && laterHits.length > 0 && (
                   <div className="absolute left-4 right-4 top-[calc(100%-2px)] z-30 bg-card border border-paper-300 rounded-lg shadow-softLg p-1">
-                    {laterHits.map(h => (
+                    {laterHits.map((h, idx) => (
                       <button
                         key={h.name}
                         type="button"
+                        onMouseEnter={() => setLaterActiveIdx(idx)}
                         onMouseDown={() => { setGuestName(h.name); setLaterOpen(false) }}
-                        className="w-full text-left px-2.5 py-1.5 rounded-md text-[12.5px] font-semibold text-ink-900 hover:bg-gold-100/60 flex justify-between cursor-pointer"
+                        className={
+                          'w-full text-left px-2.5 py-1.5 rounded-md text-[12.5px] font-semibold text-ink-900 flex justify-between items-center cursor-pointer ' +
+                          (idx === laterActiveIdx ? 'bg-gold-100' : 'hover:bg-gold-100/60')
+                        }
                       >
-                        <span>{h.name}</span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span>{h.name}</span>
+                          {idx === laterActiveIdx && (
+                            <span className="font-mono text-[10.5px] font-bold text-gold-800 bg-white/80 border border-gold-300 px-1 rounded">
+                              ↵
+                            </span>
+                          )}
+                        </span>
                         <span className="font-mono text-danger-600">{peso(h.owed)} owed</span>
                       </button>
                     ))}
@@ -644,19 +720,30 @@ export function RestaurantTab() {
                     type="text"
                     placeholder="Search guest name or room # (e.g. Maria, 201)"
                     value={roomQuery}
-                    onFocus={() => setRoomDropOpen(true)}
+                    onFocus={() => { setRoomDropOpen(true); setRoomActiveIdx(0) }}
                     onBlur={() => window.setTimeout(() => setRoomDropOpen(false), 150)}
                     onChange={e => {
                       setRoomQuery(e.target.value)
                       setSelectedBookingId('')
                       setRoomDropOpen(true)
+                      setRoomActiveIdx(0)
                     }}
                     onKeyDown={e => {
-                      if (e.key === 'Enter' && roomHits.length > 0) {
+                      if (e.key === 'ArrowDown' && roomHits.length > 0) {
                         e.preventDefault()
-                        const pick = roomHits[0]
+                        setRoomDropOpen(true)
+                        setRoomActiveIdx(i => (i + 1) % roomHits.length)
+                      } else if (e.key === 'ArrowUp' && roomHits.length > 0) {
+                        e.preventDefault()
+                        setRoomDropOpen(true)
+                        setRoomActiveIdx(i => (i - 1 + roomHits.length) % roomHits.length)
+                      } else if (e.key === 'Enter' && roomHits.length > 0) {
+                        e.preventDefault()
+                        const pick = roomHits[roomActiveIdx] || roomHits[0]
                         setSelectedBookingId(pick.booking.id)
                         setRoomQuery(pick.label)
+                        setRoomDropOpen(false)
+                      } else if (e.key === 'Escape') {
                         setRoomDropOpen(false)
                       }
                     }}
@@ -671,6 +758,7 @@ export function RestaurantTab() {
                         setRoomQuery('')
                         setSelectedBookingId('')
                         setRoomDropOpen(true)
+                        setRoomActiveIdx(0)
                       }}
                       className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full text-muted hover:bg-softbg hover:text-ink-900 grid place-items-center text-[15px] cursor-pointer"
                     >
@@ -685,21 +773,29 @@ export function RestaurantTab() {
                         {activeStays.length === 0 ? 'No checked-in rooms' : 'No matching guest or room'}
                       </div>
                     ) : (
-                      roomHits.map(s => (
+                      roomHits.map((s, idx) => (
                         <button
                           key={s.booking.id}
                           type="button"
+                          onMouseEnter={() => setRoomActiveIdx(idx)}
                           onMouseDown={() => {
                             setSelectedBookingId(s.booking.id)
                             setRoomQuery(s.label)
                             setRoomDropOpen(false)
                           }}
                           className={
-                            'w-full text-left px-2.5 py-2 rounded-md text-[13px] font-semibold text-ink-900 hover:bg-gold-100/60 flex justify-between cursor-pointer ' +
-                            (selectedBookingId === s.booking.id ? 'bg-gold-100/50' : '')
+                            'w-full text-left px-2.5 py-2 rounded-md text-[13px] font-semibold text-ink-900 flex justify-between items-center cursor-pointer ' +
+                            (idx === roomActiveIdx || selectedBookingId === s.booking.id ? 'bg-gold-100' : 'hover:bg-gold-100/60')
                           }
                         >
-                          <span>{s.label}</span>
+                          <span className="inline-flex items-center gap-1.5">
+                            <span>{s.label}</span>
+                            {idx === roomActiveIdx && (
+                              <span className="font-mono text-[10.5px] font-bold text-gold-800 bg-white/80 border border-gold-300 px-1 rounded">
+                                ↵
+                              </span>
+                            )}
+                          </span>
                           <span className="text-[11.5px] text-muted">{s.booking.check_out}</span>
                         </button>
                       ))
@@ -956,7 +1052,7 @@ export function RestaurantTab() {
                     onClick={() => addDish(m, m.name, 1)}
                     className="border border-paper-300 bg-card text-ink-900 text-[12px] font-semibold px-2.5 py-1 rounded-full inline-flex items-center gap-1 hover:border-gold-500 hover:bg-gold-100/50 active:scale-[0.97] transition-all cursor-pointer"
                   >
-                    + {shortChipName(m.name)}
+                    <span className="text-gold-800 font-extrabold">+</span> {shortChipName(m.name)}
                   </button>
                 ))}
                 <button
@@ -1034,23 +1130,38 @@ export function RestaurantTab() {
                 type="text"
                 placeholder="+ Dish, e.g. 2 sisig or calamares"
                 value={dishQuery}
-                onChange={e => setDishQuery(e.target.value)}
+                onChange={e => { setDishQuery(e.target.value); setDishActiveIdx(0) }}
                 onKeyDown={handleDishKeyDown}
                 className="w-full border border-paper-300 bg-card rounded-[9px] px-3 py-2 text-[13.5px] text-ink-900 outline-none focus:border-gold-500"
               />
               {dishHits.length > 0 && (
                 <div className="absolute left-0 right-0 bottom-[calc(100%+4px)] bg-card border border-paper-300 rounded-[9px] shadow-softLg z-[35] p-1 max-h-[210px] overflow-y-auto">
-                  {dishHits.map(m => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => addDish(m, m.name, parseDish(dishQuery).qty)}
-                      className="w-full px-2.5 py-1.5 rounded-md flex justify-between text-[13px] font-semibold text-ink-900 hover:bg-gold-100/50 cursor-pointer"
-                    >
-                      <span>{m.name}</span>
-                      <span className="font-mono text-muted">{peso(m.price)}</span>
-                    </button>
-                  ))}
+                  {dishHits.map((m, idx) => {
+                    const qty = parseDish(dishQuery).qty
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onMouseEnter={() => setDishActiveIdx(idx)}
+                        onClick={() => addDish(m, m.name, qty)}
+                        className={
+                          'w-full px-2.5 py-1.5 rounded-md flex justify-between items-center text-[13px] font-semibold text-ink-900 cursor-pointer ' +
+                          (idx === dishActiveIdx ? 'bg-gold-100' : 'hover:bg-gold-100/50')
+                        }
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          {qty > 1 && <span className="text-gold-800 font-bold">{qty} ×</span>}
+                          <span>{m.name}</span>
+                          {idx === dishActiveIdx && (
+                            <span className="font-mono text-[10.5px] font-bold text-gold-800 bg-white/80 border border-gold-300 px-1 rounded">
+                              ↵
+                            </span>
+                          )}
+                        </span>
+                        <span className="font-mono text-muted">{peso(m.price)}</span>
+                      </button>
+                    )
+                  })}
                 </div>
               )}
             </div>
@@ -1070,28 +1181,6 @@ export function RestaurantTab() {
               </button>
             </div>
           </div>
-        </div>
-
-        {/* ── PC Unified Order Ledger ── */}
-        <div className="hidden lg:block min-w-0">
-          <UnifiedOrdersLedger
-            slips={slips}
-            bookings={bookings}
-            allBookings={allBookings}
-            rooms={rooms}
-            venues={venues}
-            loading={loadingSlips}
-            failed={failedSlips}
-            scope={scope}
-            onScopeChange={setScope}
-            statusFilter={statusFilter}
-            onStatusFilterChange={setStatusFilter}
-            onLoadEarlier={() => setDays(d => d + 14)}
-            onRefresh={refreshSlips}
-            onOpenRoomBill={b => setRoomBillBooking(b)}
-            hideTopSummary
-            stackDetail={slipOpen}
-          />
         </div>
       </div>
 
