@@ -382,8 +382,8 @@ export function RestaurantTab() {
       <div className="lg:grid lg:grid-cols-[minmax(0,1.38fr)_minmax(320px,0.92fr)] lg:gap-[18px] lg:items-start">
         {/* ── Paper Order Slip Card ── */}
         <div className="bg-card border border-paper-300 rounded-xl shadow-sm overflow-visible relative">
-          {/* Header */}
-          <div className="px-4 py-3 border-b border-soft rounded-t-[11px] bg-page flex items-center justify-between gap-3">
+          {/* Header + Guest / Room section (warm paper surface clearly separated from white items ledger) */}
+          <div className="px-4 py-3 rounded-t-[11px] bg-page flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <button
                 type="button"
@@ -434,7 +434,7 @@ export function RestaurantTab() {
                 onClick={() => { setMode('room'); setPayPopOpen(false) }}
                 className={
                   'px-3 py-1.5 rounded-md text-[12px] font-semibold cursor-pointer transition-all ' +
-                  (mode === 'room' ? 'bg-gold-100 text-gold-800 shadow-sm' : 'text-ink-600 hover:text-ink-900')
+                  (mode === 'room' ? 'bg-card text-ink-900 shadow-sm' : 'text-ink-600 hover:text-ink-900')
                 }
               >
                 Room
@@ -443,7 +443,7 @@ export function RestaurantTab() {
           </div>
 
           {/* Guest / Room line */}
-          <div className="px-4 py-3 border-b border-soft relative">
+          <div className="px-4 pb-3 bg-page border-b border-paper-300 relative">
             {mode === 'walkin' ? (
               <>
                 <input
@@ -453,7 +453,7 @@ export function RestaurantTab() {
                   onFocus={() => setLaterOpen(true)}
                   onBlur={() => window.setTimeout(() => setLaterOpen(false), 150)}
                   onChange={e => { setGuestName(e.target.value); setLaterOpen(true) }}
-                  className="w-full border-0 outline-none bg-transparent text-[16px] font-bold text-ink-900 placeholder:text-paper-500 placeholder:font-medium py-0.5"
+                  className="w-full bg-card border border-paper-300 focus:border-gold-400 rounded-[9px] px-3 py-2 outline-none text-[15px] font-bold text-ink-900 placeholder:text-paper-500 placeholder:font-medium transition-colors"
                 />
                 {laterOpen && laterHits.length > 0 && (
                   <div className="absolute left-4 right-4 top-[calc(100%-2px)] z-30 bg-card border border-paper-300 rounded-lg shadow-softLg p-1">
@@ -501,8 +501,8 @@ export function RestaurantTab() {
           </div>
 
           {/* Ledger Table */}
-          <div className="px-4 pt-1.5 pb-3.5">
-            <div className="grid grid-cols-[96px_1fr_96px] gap-2 py-2 border-b border-soft text-[10.5px] font-bold tracking-[0.08em] uppercase text-muted">
+          <div className="px-4 pt-2 pb-3.5">
+            <div className="grid grid-cols-[96px_1fr_96px] gap-2 py-2 border-b-[1.5px] border-ink-900 text-[10.5px] font-bold tracking-[0.08em] uppercase text-muted">
               <span>Qty</span>
               <span>Particulars</span>
               <span className="text-right">Amount</span>
