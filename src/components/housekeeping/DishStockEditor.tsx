@@ -28,6 +28,7 @@ export function DishStockEditor({ items, dishStock, onSave }: {
   useEffect(() => { getMenu().then(setMenu).catch(() => {}) }, [])
 
   const dishes = useMemo(() => menu.flatMap(c => c.items), [menu])
+  const pcsItems = useMemo(() => items.filter(i => i.unit?.toLowerCase() === 'pcs'), [items])
   const countFor = (id: string) => dishStock.filter(l => l.menu_item_id === id).length
   const missing = dishes.filter(d => countFor(d.id) === 0).length
 
@@ -57,6 +58,9 @@ export function DishStockEditor({ items, dishStock, onSave }: {
       <div className="px-5 py-4 border-b border-soft">
         <h3 className="text-sm font-semibold text-main">What a dish uses</h3>
         <p className="text-xs text-muted mt-1">
+          Only items counted in pieces (pcs) deduct automatically when ordered. Weighed items (kg) are written on Stock Out by staff.
+        </p>
+        <p className="text-xs text-muted mt-0.5">
           {dishes.length} dishes · {dishes.length - missing} with stock lines
           {missing > 0 ? ' · ' + missing + ' deduct nothing yet' : ''}
         </p>
@@ -80,8 +84,10 @@ export function DishStockEditor({ items, dishStock, onSave }: {
                 <select value={line.item_id}
                   onChange={e => setLines(lines.map((l, i) => i === index ? { ...l, item_id: e.target.value } : l))}
                   className="flex-1 min-w-[180px] bg-page border border-soft text-main px-2.5 py-2 rounded-lg text-sm focus:outline-none focus:border-gold-500">
-                  <option value="">Choose a stock item…</option>
-                  {items.map(i => <option key={i.id} value={i.id}>{i.name}{i.unit ? ' (' + i.unit + ')' : ''}</option>)}
+                  <option value="">Choose a stock item (pcs)…</option>
+                  {items
+                    .filter(i => i.id === line.item_id || pcsItems.some(p => p.id === i.id))
+                    .map(i => <option key={i.id} value={i.id}>{i.name}{i.unit ? ' (' + i.unit + ')' : ''}</option>)}
                 </select>
                 <NumInput value={line.quantity} allowDecimal
                   onChange={v => setLines(lines.map((l, i) => i === index ? { ...l, quantity: v } : l))}

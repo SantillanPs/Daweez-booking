@@ -4,10 +4,11 @@ import { readAppSetting } from './appSettings'
 /**
  * The inventory logbook (Sebastian, 2026-11-12; `docs/why/stock.md`, "The logbook").
  *
- * Two books, the kitchen's and the hotel's, which never share an item. A stock-in line is copied from the
- * receipt later: the item, the total spent, how many and the day it was bought. Each item is counted in one
- * unit, kilos or pieces; typing an amount over is the check. Every write goes through a database function
- * (`20261114120000_inventory_logbook.sql`), which keeps the count, the log and Today's money together.
+ * Two books, the kitchen's and the hotel's, which never share an item.
+ * Left page = Stock In (copied from receipt, auto-added to Today's money by default).
+ * Right page = Stock Out (From Restaurant `pcs` sales + manual staff entries for `kg` or `pcs`).
+ * Every write goes through database functions (`20261114120000_inventory_logbook.sql`,
+ * `20261215120000_daily_stock_out_logbook.sql`) so the shelf count, log, and expenses stay together.
  */
 
 export type Book = 'kitchen' | 'hotel'
@@ -39,6 +40,34 @@ export interface StockInLine {
   created_at: string
 }
 
+export interface StockOutLine {
+  id: string
+  book: Book
+  item_id: string
+  used_on: string
+  amount: number
+  unit: StockUnit
+  note: string
+  counted: boolean
+  removed_at: string | null
+  created_at: string
+}
+
+export interface RestaurantOrderRef {
+  ref: string
+  dish: string
+  qty: number
+  at: string
+}
+
+export interface RestaurantOutGroup {
+  item_id: string
+  item_name: string
+  unit: StockUnit
+  total_qty: number
+  orders: RestaurantOrderRef[]
+}
+
 export interface StockInInput { item: string; total: number; amount: number; unit: StockUnit }
 
 const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
@@ -59,12 +88,26 @@ const toLine = (r: Record<string, unknown>): StockInLine => ({
   counted: r.counted === true, has_expense: !!r.expense_id, removed_at: (r.removed_at as string) ?? null, created_at: String(r.created_at || ''),
 })
 
+const toOutLine = (r: Record<string, unknown>): StockOutLine => ({
+  id: String(r.id), book: r.book === 'hotel' ? 'hotel' : 'kitchen', item_id: String(r.item_id),
+  used_on: String(r.used_on), amount: num(r.amount), unit: unitOf(r.unit),
+  note: String(r.note || ''), counted: r.counted === true,
+  removed_at: (r.removed_at as string) ?? null, created_at: String(r.created_at || ''),
+})
+
 // ponytail: the newest 500 lines; page by day if the log ever outgrows that.
 export async function getStockIn(): Promise<StockInLine[]> {
   const { data, error } = await supabase.from('stock_in').select('*')
     .order('bought_on', { ascending: false }).order('created_at', { ascending: false }).limit(500)
   if (error) throw error
   return (data || []).map(toLine)
+}
+
+export async function getStockOut(): Promise<StockOutLine[]> {
+  const { data, error } = await supabase.from('stock_out').select('*')
+    .order('used_on', { ascending: false }).order('created_at', { ascending: false }).limit(500)
+  if (error) throw error
+  return (data || []).map(toOutLine)
 }
 
 const call = async <T = unknown>(fn: string, args: Record<string, unknown>): Promise<T> => {
@@ -82,14 +125,47 @@ export const restoreStockIn = (id: string) => call('restore_stock_in', { p_id: i
 export const fixStockIn = (id: string, f: { total: number; amount: number; unit: StockUnit; bought_on: string }) =>
   call('fix_stock_in', { p_id: id, p_total: f.total, p_amount: f.amount, p_unit: f.unit, p_bought_on: f.bought_on })
 
+/** A manual Stock Out entry on the right page. */
+export const writeStockOut = async (book: Book, itemId: string, usedOn: string, amount: number, unit: StockUnit, note: string) =>
+  toOutLine(await call<Record<string, unknown>>('write_stock_out', {
+    p_book: book, p_item_id: itemId, p_used_on: usedOn, p_amount: amount, p_unit: unit, p_note: note,
+  }))
+
+export const fixStockOut = async (id: string, f: { amount: number; note: string; used_on?: string }) =>
+  toOutLine(await call<Record<string, unknown>>('fix_stock_out', {
+    p_id: id, p_amount: f.amount, p_note: f.note, ...(f.used_on ? { p_used_on: f.used_on } : {}),
+  }))
+
+export const removeStockOut = (id: string) => call('remove_stock_out', { p_id: id })
+export const restoreStockOut = (id: string) => call('restore_stock_out', { p_id: id })
+
+/** Restaurant auto-deducted items for a given day (Kitchen book). */
+export async function getRestaurantStockOut(day: string): Promise<RestaurantOutGroup[]> {
+  const rows = await call<Record<string, unknown>[]>('get_restaurant_stock_out', { p_day: day })
+  return (rows || []).map(r => ({
+    item_id: String(r.item_id),
+    item_name: String(r.item_name || ''),
+    unit: unitOf(r.unit),
+    total_qty: num(r.total_qty),
+    orders: Array.isArray(r.orders)
+      ? r.orders.map((o: Record<string, unknown>) => ({
+          ref: String(o.ref || 'Order'),
+          dish: String(o.dish || ''),
+          qty: num(o.qty),
+          at: String(o.at || ''),
+        }))
+      : [],
+  }))
+}
+
 /** The check: what is there now. Returns the count's movement when it came out different, for its note. */
 export const setStockCount = (itemId: string, quantity: number, unit: StockUnit, checkedAt?: string | null) =>
   call<string | null>('set_stock_count', { p_item_id: itemId, p_quantity: quantity, p_unit: unit, ...(checkedAt !== undefined ? { p_checked_at: checkedAt } : {}) })
 
 export const setCountNote = (movementId: string, note: string) => call('set_count_note', { p_movement_id: movementId, p_note: note })
 
-/** Whether stock in also goes to Today's money. Off until someone turns it on. */
-export const readStockInExpenses = async () => (await readAppSetting<{ expenses?: boolean }>('stock_in'))?.expenses === true
+/** Whether stock in also goes to Today's money. On by default unless turned off. */
+export const readStockInExpenses = async () => (await readAppSetting<{ expenses?: boolean }>('stock_in'))?.expenses !== false
 
 /** Off takes back every expense it added; on puts those back. Returns how many. */
 export const setStockInExpenses = (on: boolean) => call<number>('set_stock_in_expenses', { p_on: on })
