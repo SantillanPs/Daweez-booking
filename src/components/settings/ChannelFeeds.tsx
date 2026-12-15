@@ -1,7 +1,9 @@
 import React, { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy, Check, ChevronDown } from 'lucide-react'
 import { SyncFeed } from '../../types/booking'
 import { Room } from '../../types/booking'
+import { readAppSetting, writeAppSetting } from '../../utils/appSettings'
 import { getChannelSync, saveChannelSync, type ChannelSyncSettings } from '../../utils/channelSync'
 import { findFeedUrlClashes } from '../../utils/feedUrls'
 import { showToast } from '../../utils/toast'
@@ -37,6 +39,25 @@ interface ChannelFeedsProps {
 export function ChannelFeeds({ rooms, links, unsaved, onLink }: ChannelFeedsProps) {
   const [copied, setCopied] = useState<string | null>(null)
   const [switches, setSwitches] = useState<ChannelSyncSettings>(() => getChannelSync())
+  const qc = useQueryClient()
+  const { data: botOn = true } = useQuery({
+    queryKey: ['app_settings', 'chat_bot'],
+    queryFn: async () => (await readAppSetting<{ on?: boolean }>('chat_bot'))?.on !== false,
+  })
+  const setBot = (next: boolean, undo = true) => {
+    qc.setQueryData(['app_settings', 'chat_bot'], next)
+    writeAppSetting('chat_bot', { on: next }).catch(() => {
+      qc.setQueryData(['app_settings', 'chat_bot'], !next)
+      showToast('Could not switch Messenger auto-reply. Try again.', 'error')
+    })
+    if (undo) {
+      showToast(
+        next ? 'Messenger auto-reply is on: it answers guests again' : 'Messenger auto-reply is off: reply to guests on Messenger yourselves',
+        'info',
+        { label: 'Undo', run: () => setBot(!next, false) },
+      )
+    }
+  }
 
   const copy = (text: string, id: string) => {
     navigator.clipboard.writeText(text).then(() => {
@@ -73,6 +94,21 @@ export function ChannelFeeds({ rooms, links, unsaved, onLink }: ChannelFeedsProp
 
   return (
     <div>
+      <div className="mb-6 pb-5 border-b border-soft flex items-center justify-between gap-4">
+        <div>
+          <h3 className={GROUP_TITLE}>Messenger auto-reply</h3>
+          <p className="mt-0.5 text-[13px] text-muted">
+            {botOn ? 'Replies to guests on Facebook Messenger' : 'Off — staff will reply to Messenger guests'}
+          </p>
+        </div>
+        <div className="flex items-center gap-3 shrink-0">
+          <span className={'text-[14px] font-semibold ' + (botOn ? 'text-brand-text' : 'text-muted')}>
+            {botOn ? 'On' : 'Off'}
+          </span>
+          <Switch on={botOn} onToggle={() => setBot(!botOn)} label="Messenger auto-reply" />
+        </div>
+      </div>
+
       <div className="flex items-center justify-between gap-4">
         <h3 className={GROUP_TITLE}>Airbnb &amp; Booking.com calendars</h3>
         <div className="flex items-center gap-3 shrink-0">

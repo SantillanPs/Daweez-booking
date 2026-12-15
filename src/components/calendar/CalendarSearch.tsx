@@ -165,13 +165,13 @@ export function CalendarSearch({ allBookings, rooms, venues, onBooking, onBill, 
 
   return (
     <div ref={box} className="relative mr-1" onKeyDown={onKeyDown}>
-      <div className="flex items-center gap-1.5 h-9 w-[240px] pl-2.5 pr-1 rounded-md border border-soft bg-card transition-colors duration-200 focus-within:border-gold-500 focus-within:ring-2 focus-within:ring-gold-400/30">
+      <div className="flex items-center gap-1.5 h-11 mouse:h-9 w-[240px] pl-2.5 pr-1 rounded-md border border-soft bg-card transition-colors duration-200 focus-within:border-gold-500 focus-within:ring-2 focus-within:ring-gold-400/30">
         <Search className="w-4 h-4 shrink-0 text-muted" strokeWidth={2.4} aria-hidden="true" />
         <input ref={input} type="search" value={query} autoComplete="off"
           onChange={e => { setQuery(e.target.value); setAt(0); setOpen(true) }}
           onFocus={() => { setOpen(true); markSeen('search-field') }}
           placeholder="Bill, receipt, guest or room" aria-label="Search bills, receipts and bookings" title="Search (/)"
-          className="flex-1 min-w-0 h-full bg-transparent outline-none focus-visible:outline-none [&::-webkit-search-cancel-button]:hidden text-base sm:text-[13px] font-medium text-main placeholder:text-muted" />
+          className="flex-1 min-w-0 h-full bg-transparent outline-none focus-visible:outline-none [&::-webkit-search-cancel-button]:hidden text-base font-medium text-main placeholder:text-[13px] placeholder:text-muted" />
         {query && (
           <button type="button" onClick={close} aria-label="Clear search" className="w-7 h-7 shrink-0 grid place-items-center rounded-md text-muted hover:text-main hover:bg-softbg cursor-pointer">
             <X className="w-3.5 h-3.5" strokeWidth={2.4} />

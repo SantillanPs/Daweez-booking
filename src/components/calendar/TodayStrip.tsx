@@ -4,7 +4,6 @@ import { slipNumber } from '../../utils/orderSlips'
 import { useDinerSlips } from '../../hooks/useDinerSlips'
 import { DinerPayModal } from '../restaurant/DinerPayModal'
 import { tableName } from '../restaurant/served'
-import { PayLater } from '../restaurant/PayLater'
 
 // **Diners to pay** — the diners with no room whose bill the restaurant has sent over and
 // who have not paid it. The money is always taken here, at the front desk, never in the
@@ -55,9 +54,10 @@ export function TodayStrip() {
   const TICKET = 'dp-ticket relative flex flex-col justify-center h-9 px-3 leading-tight text-left rounded-t-md border-[1.5px] border-b-0 border-gold-400 cursor-pointer '
   const NAME ='flex w-full items-center gap-1.5 min-h-11 px-3 rounded-md border border-soft bg-card text-left text-[13px] hover:border-gold-400 hover:bg-gold-100 transition-colors duration-150 active:scale-[0.98] cursor-pointer'
 
+  if (line.length === 0 && !diners.paying) return null
+
   return (
-    <div className="relative flex items-center mr-1.5">
-      <PayLater slips={diners.later} onChanged={() => void diners.reload()} />
+    <div className="relative flex items-center mr-1">
       {/* Each bill is its own receipt, one tap to take the money (the owner picked this
           over a "Diners to pay" button, 2026-10-15: that one looked like every other box
           on the line and said a count, not what was owed). Past three the third becomes

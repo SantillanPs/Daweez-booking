@@ -1,5 +1,5 @@
 import React from 'react'
-import { Ban, Coffee, FilePlus, House, LogIn, LogOut, MoreHorizontal, Plus, WifiOff, X } from 'lucide-react'
+import { Ban, FilePlus, House, LogIn, LogOut, MoreHorizontal, Plus, WifiOff, X } from 'lucide-react'
 import { Booking, PartnerDeal, Room, Venue } from '../../types/booking'
 import { AskCup } from './BreakfastParts'
 import { isBilledToAgency } from '../../utils/bookingMoney'
@@ -71,12 +71,8 @@ interface TimelineGridProps {
   breakfastToAsk?: Record<string, Booking>
   /** Opens the breakfast picker for that guest. */
   onBreakfast?: (booking: Booking) => void
-  /** The guest whose breakfast the kitchen has cooked and the desk has not yet brought, per room id. */
-  breakfastReady?: Record<string, Booking>
   /** Short stays whose time has run out, by booking id — their pills ask for the check-out. */
   timeUp?: Record<string, boolean>
-  /** The desk has brought that breakfast to the room. */
-  onBreakfastServed?: (booking: Booking) => void
   /** What the calendar links are asking the desk: a stay sold twice gets a lane under its room,
    *  and a stay gone from the site says so on its pill. */
   channelAlerts?: ChannelAlert[]
@@ -394,8 +390,6 @@ export const TimelineGrid = React.memo(
     onClearSelection,
     breakfastToAsk,
     onBreakfast,
-    breakfastReady,
-    onBreakfastServed,
     timeUp,
     channelAlerts,
     onSoldTwice,
@@ -810,17 +804,6 @@ export const TimelineGrid = React.memo(
                         aria-label={'Ask room ' + room.room_number + ' about breakfast'}
                         className="-mr-1.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-main transition-colors hover:bg-gold-200 active:scale-95 cursor-pointer">
                         <AskCup />
-                      </button>
-                    )}
-                    {/* The same cup in brown: the kitchen has cooked it (brown, not green, so
-                        it is not read as the green of a guest in the room — Sebastian,
-                        2026-10-14). One tap once it is brought to the room, and it is gone. */}
-                    {breakfastReady?.[room.id] && (
-                      <button type="button" onClick={() => onBreakfastServed?.(breakfastReady[room.id])}
-                        title={'Breakfast is ready for room ' + room.room_number + '. Tap once it is served.'}
-                        aria-label={'Breakfast is ready for room ' + room.room_number + '. Tap once it is served.'}
-                        className="-mr-1.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gold-800 text-white transition-colors hover:bg-gold-900 active:scale-95 cursor-pointer">
-                        <Coffee className="w-5 h-5 animate-hop" />
                       </button>
                     )}
                   </div>

@@ -64,7 +64,7 @@ export function PayLater({ slips, onChanged }: { slips: OrderSlip[]; onChanged: 
 
   if (owing.length === 0 && !paying) return null
   return (
-    <div className="relative mr-1.5 pb-[5px]">
+    <div className="relative">
       <button type="button" onClick={() => { markSeen('desk-pay-later'); setOpen(o => !o) }} aria-expanded={open}
         title="Diners who pay another time"
         className={'relative inline-flex items-center gap-1.5 h-9 px-3 rounded-md border text-[13px] font-semibold text-main transition-colors duration-150 active:scale-[0.98] cursor-pointer ' +

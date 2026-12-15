@@ -8,7 +8,9 @@ import { getTabs, readTabLines } from '../utils/tabs'
 import { Tab, TabLine } from '../types/tab'
 import { PrintPaymentReceiptModal } from './billing/PrintPaymentReceiptModal'
 import { TabReceiptModal } from './restaurant/TabReceiptModal'
+import { PayLater } from './restaurant/PayLater'
 import { WorkingBill } from './calendar/WorkingBill'
+import { useDinerSlips } from '../hooks/useDinerSlips'
 import { slipNumber } from '../utils/orderSlips'
 import { paymentMethodLabel } from '../utils/paymentMethod'
 import { getRemovedPayments, takeBackPayment } from '../utils/removedPayments'
@@ -70,6 +72,7 @@ export function BillsReceipts() {
   const { allBookings, rooms, venues, updateBooking } = useDashboardData()
   const { data: tabs = [] } = useQuery({ queryKey: ['tabs'], queryFn: getTabs })
   const { data: removed = [] } = useQuery({ queryKey: ['removed-payments'], queryFn: getRemovedPayments })
+  const diners = useDinerSlips()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [view, setView] = useState<View>('bills')
@@ -245,6 +248,7 @@ export function BillsReceipts() {
           {view === 'bills' && (
             <StatusMenu status={status} counts={s => billsFound.filter(b => inStatus(b, s)).length} onPick={s => { setStatus(s); setShown(PAGE) }} />
           )}
+          <PayLater slips={diners.later} onChanged={() => { void diners.reload(); void queryClient.invalidateQueries({ queryKey: ['tabs'] }) }} />
           <div role="group" aria-label="Show" className="flex gap-1 p-1 bg-card border border-soft rounded-xl max-w-full overflow-x-auto">
             {([['bills', 'Billing statements'], ['receipts', 'Receipts']] as [View, string][]).map(([key, label]) => (
               <button

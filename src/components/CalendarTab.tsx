@@ -3,7 +3,7 @@ import { useDashboardData } from './DashboardContext'
 import { Booking, PaymentRecord } from '../types/booking'
 import { isRoomAvailable, isVenueRangeAvailable, EXCLUSIVE_ID } from '../utils/availability'
 import { dateToString, normalizeVenueId, parseDay, shortDay } from '../utils/helpers'
-import { breakfastOn, isConfirmed, wantsBreakfastToday, withBreakfastTime, saveBreakfastChoices, breakfastAskOpen, BREAKFAST_ASK_UNTIL } from '../utils/breakfastChoice'
+import { breakfastOn, isConfirmed, wantsBreakfastToday, withBreakfastTime, breakfastAskOpen, BREAKFAST_ASK_UNTIL } from '../utils/breakfastChoice'
 import { useQueryClient } from '@tanstack/react-query'
 import { SourceContext, sourcesOf, useRequestSources } from '../utils/bookingSource'
 import { extendStay } from '../utils/bookingBalance'
@@ -27,12 +27,10 @@ import { groupOf } from '../utils/bookingGroup'
 import { shortStayOut, shortStayTimeUp } from '../utils/shortStay'
 import { resettleWith } from '../utils/billPayment'
 import { ShortStayAlerts } from './calendar/ShortStayAlerts'
-import { ChannelBell } from './calendar/ChannelBell'
+import { NeedsDeskBell } from './calendar/NeedsDeskBell'
 import { SoldTwicePanel } from './calendar/SoldTwicePanel'
 import { useChannelAlerts } from '../hooks/useChannelAlerts'
 import { unitsOf } from '../utils/bookingRequests'
-import { RequestBell } from './calendar/RequestBell'
-import { ChatBotSwitch } from './calendar/ChatBotSwitch'
 import { useBookingRequestsContext } from './calendar/bookingRequestsContext'
 import { ChannelAlert, closeChannelAlert, needsDetails } from '../utils/channelStay'
 import { bookingHalves, clashIn, dayHalf } from '../utils/halfDays'
@@ -184,17 +182,6 @@ export function CalendarTab() {
     return ask
   }, [bookings, todayKey, morning])
 
-  // **A cooked breakfast comes back to the desk** (Sebastian, 2026-10-09: "after the kitchen
-  // finishes cooking, where does it go next?"). It used to leave the kitchen's screen and
-  // nobody was told. The room's cup returns in green until the desk has brought it.
-  const breakfastReady = useMemo(() => {
-    const ready: Record<string, Booking> = {}
-    bookings.forEach(b => {
-      const c = breakfastOn(b, todayKey)
-      if (b.room_id && c && c.items.length > 0 && c.ready_at && !c.served_at) ready[b.room_id] = b
-    })
-    return ready
-  }, [bookings, todayKey])
   // **A short stay whose time is up** (#7, the "Short Stay Out" mock, 2026-10-24). The calendar
   // keeps the one clock, a look every 20 seconds, and hands the cells a yes or no.
   const [clock, setClock] = useState(() => Date.now())
@@ -221,14 +208,6 @@ export function CalendarTab() {
   const queryClient = useQueryClient()
   const requestSources = useRequestSources()
   const sources = useMemo(() => sourcesOf(requestSources.data, allBookings), [requestSources.data, allBookings])
-  const serveBreakfast = useCallback(async (booking: Booking) => {
-    const choices = (booking.breakfast_choices || []).map(c => c.date === todayKey ? { ...c, served_at: new Date().toISOString() } : c)
-    const before = queryClient.getQueryData<Booking[]>(['bookings'])
-    // Gone from the room at once; put back if the database says no.
-    queryClient.setQueryData<Booking[]>(['bookings'], old => old?.map(b => b.id === booking.id ? { ...b, breakfast_choices: choices } : b))
-    try { await saveBreakfastChoices(booking.id, choices) }
-    catch { queryClient.setQueryData(['bookings'], before); showToast('Could not mark the breakfast served. Please try again.', 'error') }
-  }, [queryClient, todayKey])
 
   // Read from the cache at the last moment: the window saves the morning's answer just before this.
   const setBreakfastTime = useCallback(async (minutes: number) => {
@@ -592,9 +571,18 @@ export function CalendarTab() {
           <CalendarSearch allBookings={allBookings} rooms={rooms} venues={venues}
             onBooking={openFound} onBill={b => { openFound(b); setBillOf(b) }} onReceipt={(booking, record, covered) => setFoundReceipt({ booking, record, covered })} />
           <TodayStrip />
-          <ChannelBell stays={namesNeeded} alerts={channel.alerts} unitName={unitName} onStay={openFound} onAlert={openChannelAlert} />
-          <RequestBell requests={askRequests} taken={askTaken} hidden={hideAsks} onHide={hideRequests} unitName={unitName} onOpen={openRequest} />
-          <ChatBotSwitch />
+          <NeedsDeskBell
+            stays={namesNeeded}
+            alerts={channel.alerts}
+            requests={askRequests}
+            taken={askTaken}
+            hidden={hideAsks}
+            onHide={hideRequests}
+            unitName={unitName}
+            onStay={openFound}
+            onAlert={openChannelAlert}
+            onRequest={openRequest}
+          />
         </CalendarToolbar>
         <SourceContext.Provider value={sources}>
         <TimelineGrid
@@ -616,8 +604,6 @@ export function CalendarTab() {
           onClearSelection={clearSelection}
           breakfastToAsk={breakfastToAsk}
           onBreakfast={askBreakfast}
-          breakfastReady={breakfastReady}
-          onBreakfastServed={serveBreakfast}
           timeUp={timeUp}
           channelAlerts={channel.alerts}
           onSoldTwice={setSoldTwice}

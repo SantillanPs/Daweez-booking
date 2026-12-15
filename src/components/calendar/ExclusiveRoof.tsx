@@ -88,8 +88,14 @@ export function ExclusiveRoof({ scrollRef, roofs, pick, under, reach, onOpen }: 
           <button key={r.id} type="button" onClick={() => onOpen(b)} style={{ '--ex-l': r.left + 'px', '--ex-t': r.top + 'px', '--ex-w': r.width + 'px', '--ex-h': r.height + 'px' } as React.CSSProperties}
             title={(b.guest_name || 'Pension House Exclusive') + ' — every room and venue'}
             aria-label={'Pension House Exclusive, ' + (b.guest_name || '') + ' — every room and venue'}
-            className={'ex-roof absolute z-[5]' + PLACE + ' rounded-b-lg border-x border-b cursor-pointer transition-[filter] hover:brightness-95 ' +
-              (bookingStage(b) === 'in' ? 'ex-in border-emerald-600' : 'border-gold-400')} />
+            className={'ex-roof absolute z-[5]' + PLACE + ' flex items-center justify-center rounded-b-lg border-x border-b cursor-pointer transition-[filter] hover:brightness-95 ' +
+              (bookingStage(b) === 'in' ? 'ex-in border-emerald-600' : 'border-gold-400')}>
+            {r.height >= 44 && (
+              <span className="pointer-events-none rounded-full border border-gold-400 bg-card/90 px-2.5 py-0.5 text-[11.5px] font-bold text-gold-800 whitespace-nowrap">
+                Pension House Exclusive
+              </span>
+            )}
+          </button>
         )
       })}
       {shapes.pick && (
