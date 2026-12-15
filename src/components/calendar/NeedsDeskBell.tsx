@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Eye, EyeOff } from 'lucide-react'
+import { Bell, Eye, EyeOff } from 'lucide-react'
 import { Booking } from '../../types/booking'
 import { BookingRequest, isCashInPerson, unitsOf } from '../../utils/bookingRequests'
 import { ChannelAlert, channelOf } from '../../utils/channelStay'
@@ -10,8 +10,8 @@ import { ChannelMark } from './ChannelMark'
 import { RequestMark } from './RequestBell'
 
 /**
- * Combined front-desk attention popover (`Needs desk`): replaces separate channel bell,
- * request bell, and hide-requests eye button on the calendar toolbar.
+ * Always-visible toolbar popover for website, Messenger, and booking-site activity:
+ * shows pending channel alerts, requests, and confirmed upcoming website/Messenger bookings.
  */
 export function NeedsDeskBell({
   stays,
@@ -24,6 +24,7 @@ export function NeedsDeskBell({
   onStay,
   onAlert,
   onRequest,
+  onlineBookings = [],
 }: {
   stays: Booking[]
   alerts: ChannelAlert[]
@@ -35,6 +36,7 @@ export function NeedsDeskBell({
   onStay: (b: Booking) => void
   onAlert: (a: ChannelAlert) => void
   onRequest: (r: BookingRequest) => void
+  onlineBookings?: { booking: Booking; source: 'website' | 'messenger' }[]
 }) {
   const [open, setOpen] = useState(false)
   const channelCount = stays.length + alerts.length
@@ -48,7 +50,12 @@ export function NeedsDeskBell({
   }
   useEffect(() => { if (ring) chime() }, [ring])
 
-  if (n === 0) return null
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open])
 
   const hasUrgent = alerts.length > 0
 
@@ -58,27 +65,38 @@ export function NeedsDeskBell({
         type="button"
         onClick={() => { markSeen('booking-requests'); setOpen(o => !o) }}
         aria-expanded={open}
-        title={n + (n === 1 ? ' item needs the front desk' : ' items need the front desk')}
-        aria-label={n + ' items need the front desk'}
-        className="h-11 mouse:h-9 px-2.5 inline-flex items-center gap-2 rounded-md border border-soft bg-card hover:bg-softbg text-[13px] font-semibold text-main active:scale-95 transition-[background-color,transform] cursor-pointer"
+        title={n > 0 ? n + ' website or Messenger items need attention' : 'Website & Messenger bookings'}
+        aria-label={n > 0 ? n + ' website or Messenger items need attention' : 'Website & Messenger bookings'}
+        className={'h-11 mouse:h-9 px-2.5 inline-flex items-center gap-2 rounded-md border border-soft bg-card hover:bg-softbg text-[13px] font-semibold active:scale-95 transition-[background-color,transform] cursor-pointer ' +
+          (n > 0 ? 'text-main' : 'text-muted hover:text-main')}
       >
-        <span className={'w-2 h-2 rounded-full shrink-0 ' + (hasUrgent ? 'bg-danger-600' : 'bg-gold-500')} aria-hidden="true" />
-        <span>Needs desk</span>
-        <span className="min-w-5 h-5 px-1.5 inline-flex items-center justify-center rounded-full bg-softbg text-main text-[11.5px] font-bold tabular-nums">
-          {n}
-        </span>
+        {n > 0 ? (
+          <span className={'w-2 h-2 rounded-full shrink-0 ' + (hasUrgent ? 'bg-danger-600' : 'bg-gold-500')} aria-hidden="true" />
+        ) : (
+          <Bell className="w-4 h-4 text-muted shrink-0" aria-hidden="true" />
+        )}
+        <span>Online</span>
+        {n > 0 && (
+          <span className="min-w-5 h-5 px-1.5 inline-flex items-center justify-center rounded-full bg-softbg text-main text-[11.5px] font-bold tabular-nums">
+            {n}
+          </span>
+        )}
       </button>
 
       {open && (
         <>
           <button type="button" aria-label="Close the list" onClick={() => setOpen(false)} className="fixed inset-0 z-40 cursor-default" />
-          <div className="absolute right-0 top-full z-50 mt-2 w-[340px] max-w-[calc(100vw-2rem)] rounded-xl border border-gold-400 bg-card p-2 shadow-softLg animate-in fade-in duration-150 flex flex-col gap-1.5">
+          <div className="absolute right-0 top-full z-50 mt-2 w-[340px] max-w-[calc(100vw-2rem)] max-h-[min(460px,75vh)] overflow-y-auto rounded-xl border border-gold-400 bg-card p-2 shadow-softLg animate-in fade-in duration-150 flex flex-col gap-1.5">
             <div className="flex items-center justify-between px-1.5 py-0.5">
-              <span className="text-[13px] font-bold text-main">Needs desk ({n})</span>
+              <span className="text-[13px] font-bold text-main">Website &amp; Messenger</span>
               <button type="button" onClick={() => setOpen(false)} className="px-2 py-1 text-[12px] font-semibold text-muted hover:text-main cursor-pointer">
                 Close
               </button>
             </div>
+
+            {n === 0 && onlineBookings.length === 0 && (
+              <p className="px-2 py-5 text-center text-[13px] text-muted">No website or Messenger bookings right now.</p>
+            )}
 
             {alerts.map(a => (
               <button key={a.id} type="button" onClick={() => { setOpen(false); onAlert(a) }}
@@ -134,6 +152,25 @@ export function NeedsDeskBell({
                 </span>
                 <span className="text-[11.5px] text-muted">{hidden ? 'Hidden' : 'Shown'}</span>
               </button>
+            )}
+
+            {onlineBookings.length > 0 && (
+              <>
+                <div className="px-1.5 pt-1 text-[11.5px] font-bold text-muted">Upcoming from website &amp; Messenger</div>
+                {onlineBookings.slice(0, 6).map(({ booking: b, source }) => (
+                  <button key={b.id} type="button" onClick={() => { setOpen(false); onStay(b) }}
+                    className="w-full min-h-11 flex items-center gap-2 rounded-lg border border-soft bg-page px-2.5 py-2 text-left text-[13px] hover:border-gold-400 hover:bg-gold-100 active:scale-[0.98] transition-colors cursor-pointer">
+                    <RequestMark source={source} />
+                    <span className="min-w-0 flex-1 truncate">
+                      <b className="font-semibold text-main">{b.guest_name}</b>
+                      <span className="text-muted"> · {unitName(b.room_id || b.venue_id || '')}</span>
+                    </span>
+                    <span className="text-[12px] text-muted whitespace-nowrap">
+                      {b.stay_hours ? shortDay(b.check_in) : `${shortDay(b.check_in)}–${shortDay(b.check_out)}`}
+                    </span>
+                  </button>
+                ))}
+              </>
             )}
           </div>
         </>

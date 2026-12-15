@@ -208,6 +208,15 @@ export function CalendarTab() {
   const queryClient = useQueryClient()
   const requestSources = useRequestSources()
   const sources = useMemo(() => sourcesOf(requestSources.data, allBookings), [requestSources.data, allBookings])
+  const onlineBookings = useMemo(() => {
+    const out: { booking: Booking; source: 'website' | 'messenger' }[] = []
+    for (const b of bookings) {
+      if (b.check_out < todayKey) continue
+      const src = sources.get(b.id)
+      if (src === 'website' || src === 'messenger') out.push({ booking: b, source: src })
+    }
+    return out.sort((a, b) => a.booking.check_in.localeCompare(b.booking.check_in))
+  }, [bookings, sources, todayKey])
 
   // Read from the cache at the last moment: the window saves the morning's answer just before this.
   const setBreakfastTime = useCallback(async (minutes: number) => {
@@ -582,6 +591,7 @@ export function CalendarTab() {
             onStay={openFound}
             onAlert={openChannelAlert}
             onRequest={openRequest}
+            onlineBookings={onlineBookings}
           />
         </CalendarToolbar>
         <SourceContext.Provider value={sources}>
