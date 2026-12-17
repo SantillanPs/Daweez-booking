@@ -9,6 +9,7 @@ import {
   Minus,
   Pencil,
   ReceiptText,
+  Trash2,
   Undo2,
   UtensilsCrossed,
 } from 'lucide-react'
@@ -16,10 +17,14 @@ import { Booking, PaymentRecord, Room, Venue } from '../../types/booking'
 import { Tab, TabEvent, TabLine } from '../../types/tab'
 import { slipStats, UnifiedSlip } from '../../utils/slipHistory'
 import { slipNumber } from '../../utils/orderSlips'
-import { payTowards } from '../../utils/tabs'
+import { payTowards, voidOrderSlip } from '../../utils/tabs'
 import { paymentMethodLabel } from '../../utils/paymentMethod'
 import { dateToString, peso } from '../../utils/helpers'
 import { showToast } from '../../utils/toast'
+import { askConfirm } from '../../utils/confirm'
+import { resettleWith } from '../../utils/billPayment'
+import { changedRows } from '../../utils/bookingBalance'
+import { useDashboardData } from '../DashboardContext'
 import { guestPlace } from './served'
 import { WritePaymentPopover } from './WritePaymentPopover'
 import { RoomSlipFix } from './RoomSlipFix'
@@ -87,6 +92,7 @@ export function UnifiedOrdersLedger({
   stackDetail = false,
   inSheet = false,
 }: UnifiedOrdersLedgerProps) {
+  const { updateBooking } = useDashboardData()
   const [query, setQuery] = useState('')
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [fixingId, setFixingId] = useState<string | null>(null)
@@ -203,6 +209,54 @@ export function UnifiedOrdersLedger({
       onRefresh()
     } catch {
       showToast('Could not record payment. Please try again.', 'error')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const handleVoid = async (item: (typeof enriched)[number]) => {
+    const { slip, stats, booking, place } = item
+    const { tab, lines } = slip
+    const osNum = slipNumber(tab) || 'this slip'
+    const message = stats.isPaid
+      ? `This removes ${place}'s paid slip (${peso(stats.total)}), clears its payment from Today's money, and returns the dishes to stock.`
+      : stats.isRoom
+        ? `This removes ${place}'s slip (${peso(stats.total)}), updates the room's bill, and returns the dishes to stock.`
+        : `This removes ${place}'s unpaid slip (${peso(stats.total)}) and returns the dishes to stock.`
+
+    const ok = await askConfirm({
+      title: `Delete ${osNum}?`,
+      message,
+      confirmLabel: 'Delete slip',
+      tone: 'danger',
+    })
+    if (!ok) return
+
+    setBusyId(tab.id)
+    setPayTargetId(null)
+    try {
+      const res = await voidOrderSlip(tab, lines)
+      if (tab.booking_id && booking) {
+        try {
+          const rows = await resettleWith(booking, {}, bookings, { rooms, venues })
+          for (const b of rows) {
+            if (b.id !== booking.id || changedRows([booking], [b]).length > 0) await updateBooking(b)
+          }
+        } catch {
+          showToast('Slip deleted, but room bill could not be refreshed automatically.', 'error')
+        }
+      }
+      setExpandedId(null)
+      setFixingId(null)
+      showToast(
+        res.stockProblem
+          ? 'Slip deleted, but stock did not return. Check Stock room.'
+          : `Deleted ${osNum} — stock returned`,
+        res.stockProblem ? 'error' : 'success',
+      )
+      onRefresh()
+    } catch {
+      showToast('Could not delete slip. Please try again.', 'error')
     } finally {
       setBusyId(null)
     }
@@ -336,65 +390,64 @@ export function UnifiedOrdersLedger({
         {isOpen && (
           <div className="bg-page border-t border-dashed border-paper-300 px-4 sm:px-[18px] py-3.5 space-y-3">
             {/* Contextual Action Bar */}
-            {(stats.isRoom && !stats.isPaid) || (!stats.isRoom && !stats.isPaid) || lastReceiptRecord ? (
-              <div className="flex items-center justify-between gap-2.5 flex-wrap">
-                <div className="flex items-center gap-2 flex-wrap">
-                  {stats.isRoom && !stats.isPaid && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setFixingId(isFixing ? null : tab.id)}
-                        className={
-                          'inline-flex items-center gap-1.5 h-10 px-3.5 rounded-full border-[1.5px] text-[13px] font-bold cursor-pointer transition-colors ' +
-                          (isFixing
-                            ? 'border-ink-900 bg-ink-900 text-white'
-                            : 'border-dashed border-gold-400 bg-card text-gold-800 hover:bg-gold-100')
-                        }
-                      >
-                        {isFixing ? (
-                          <>
-                            <Check className="w-3.5 h-3.5" /> Done
-                          </>
-                        ) : (
-                          <>
-                            <Pencil className="w-3.5 h-3.5" /> Fix the order
-                          </>
-                        )}
-                      </button>
-                      {booking && (
-                        <button
-                          type="button"
-                          onClick={() => onOpenRoomBill(booking)}
-                          className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-full border border-gold-400 bg-gold-100 hover:bg-gold-300 text-gold-800 text-[13px] font-bold cursor-pointer transition-colors"
-                        >
-                          Settle at Front Desk →
-                        </button>
-                      )}
-                    </>
-                  )}
+            <div className="flex items-center justify-between gap-2.5 flex-wrap">
+              <div className="flex items-center gap-2 flex-wrap">
+                {!stats.isPaid && (
+                  <button
+                    type="button"
+                    onClick={() => setFixingId(isFixing ? null : tab.id)}
+                    className={
+                      'inline-flex items-center gap-1.5 h-10 px-3.5 rounded-full border-[1.5px] text-[13px] font-bold cursor-pointer transition-colors ' +
+                      (isFixing
+                        ? 'border-ink-900 bg-ink-900 text-white'
+                        : 'border-dashed border-gold-400 bg-card text-gold-800 hover:bg-gold-100')
+                    }
+                  >
+                    {isFixing ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" /> Done
+                      </>
+                    ) : (
+                      <>
+                        <Pencil className="w-3.5 h-3.5" /> Fix the order
+                      </>
+                    )}
+                  </button>
+                )}
 
-                  {!stats.isRoom && !stats.isPaid && (
-                    <div className="relative">
-                      {payTargetId === tab.id && (
-                        <WritePaymentPopover
-                          due={stats.balance}
-                          align="logged"
-                          onClose={() => setPayTargetId(null)}
-                          onSubmit={p => void handleSettle(tab, lines, p)}
-                        />
-                      )}
-                      <button
-                        type="button"
-                        disabled={busyId === tab.id}
-                        onClick={() => setPayTargetId(payTargetId === tab.id ? null : tab.id)}
-                        className="inline-flex items-center gap-1.5 h-10 px-4 rounded-full bg-emerald-700 hover:bg-emerald-600 text-white text-[13px] font-bold cursor-pointer disabled:opacity-50 transition-colors"
-                      >
-                        {busyId === tab.id ? 'Recording...' : `+ Add Payment (${peso(stats.balance)} due)`}
-                      </button>
-                    </div>
-                  )}
-                </div>
+                {stats.isRoom && !stats.isPaid && booking && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenRoomBill(booking)}
+                    className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-full border border-gold-400 bg-gold-100 hover:bg-gold-300 text-gold-800 text-[13px] font-bold cursor-pointer transition-colors"
+                  >
+                    Settle at Front Desk →
+                  </button>
+                )}
 
+                {!stats.isRoom && !stats.isPaid && (
+                  <div className="relative">
+                    {payTargetId === tab.id && (
+                      <WritePaymentPopover
+                        due={stats.balance}
+                        align="logged"
+                        onClose={() => setPayTargetId(null)}
+                        onSubmit={p => void handleSettle(tab, lines, p)}
+                      />
+                    )}
+                    <button
+                      type="button"
+                      disabled={busyId === tab.id}
+                      onClick={() => setPayTargetId(payTargetId === tab.id ? null : tab.id)}
+                      className="inline-flex items-center gap-1.5 h-10 px-4 rounded-full bg-emerald-700 hover:bg-emerald-600 text-white text-[13px] font-bold cursor-pointer disabled:opacity-50 transition-colors"
+                    >
+                      {busyId === tab.id ? 'Recording...' : `+ Add Payment (${peso(stats.balance)} due)`}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap">
                 {lastReceiptRecord && (
                   <button
                     type="button"
@@ -404,8 +457,17 @@ export function UnifiedOrdersLedger({
                     View receipt {lastReceiptRecord.receipt_number} ↗
                   </button>
                 )}
+                <button
+                  type="button"
+                  disabled={busyId === tab.id}
+                  onClick={() => void handleVoid(item)}
+                  className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-full border border-danger-200 bg-card hover:bg-danger-50 text-danger-600 text-[12.5px] font-bold cursor-pointer disabled:opacity-50 transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>{busyId === tab.id ? 'Deleting...' : 'Delete slip'}</span>
+                </button>
               </div>
-            ) : null}
+            </div>
 
             {/* Inline RoomSlipFix */}
             {isFixing && (

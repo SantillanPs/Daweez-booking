@@ -131,7 +131,7 @@ export async function getUnifiedSlips(since: Date): Promise<UnifiedSlip[]> {
       String(a.created_at || '').localeCompare(String(b.created_at || '')),
     )
     const steps = byTab.get(tab.id) || []
-    if (lines.length === 0 && steps.length === 0) continue
+    if (lines.length === 0) continue
     const at = steps[0]?.at || tab.opened_at || tab.created_at
     out.push({ tab, lines, steps, at })
   }

@@ -482,6 +482,53 @@ export async function saveTabRemoval(tab: Tab, after: Tab | null): Promise<void>
   if (error) throw error
 }
 
+/**
+ * Deletes/voids an order slip cleanly: removes all charge lines via `apply_order_changes`
+ * so stock is returned to inventory, deletes any leftover correction/discount rows, and
+ * clears payment/pay-later markers on the tab.
+ */
+export async function voidOrderSlip(tab: Tab, lines: TabLine[]): Promise<{ stockProblem: boolean }> {
+  const at = new Date().toISOString()
+  let stockProblem = false
+  const chargeLines = lines.filter(l => l.kind === 'charge')
+  if (chargeLines.length > 0) {
+    const res = await saveOrderChanges({
+      tabId: tab.id,
+      changes: chargeLines.map(l => ({
+        lineId: l.id,
+        menuItemId: l.menu_item_id || null,
+        description: l.description,
+        unitPrice: Number(l.unit_price || 0),
+        delta: -Number(l.qty || 0),
+        other: !!l.other_charge,
+        remove: true,
+        served: true,
+        at,
+      })),
+    })
+    stockProblem = res.stockProblem
+  }
+
+  const { error: lineErr } = await supabase.from('tab_lines').delete().eq('tab_id', tab.id)
+  if (lineErr) throw lineErr
+
+  const { error } = await supabase
+    .from('tabs')
+    .update({
+      status: 'closed',
+      closed_at: at,
+      billed_at: null,
+      pay_later_at: null,
+      paid_at: null,
+      paid_receipt_number: null,
+      payment_records: [],
+    })
+    .eq('id', tab.id)
+  if (error) throw error
+
+  return { stockProblem }
+}
+
 /** Writes a hand-written sale with a fresh receipt number, and hands back the slip as saved. */
 export async function saveHandSale(sale: { tab: Tab; line: TabLine | null }): Promise<Tab> {
   const [record] = sale.tab.payment_records || []
