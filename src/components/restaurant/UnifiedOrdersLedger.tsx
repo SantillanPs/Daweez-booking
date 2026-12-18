@@ -8,6 +8,7 @@ import {
   Clock,
   Minus,
   Pencil,
+  Printer,
   ReceiptText,
   Trash2,
   Undo2,
@@ -28,6 +29,7 @@ import { useDashboardData } from '../DashboardContext'
 import { guestPlace } from './served'
 import { WritePaymentPopover } from './WritePaymentPopover'
 import { RoomSlipFix } from './RoomSlipFix'
+import { TabBillModal } from './TabBillModal'
 import { TabReceiptModal } from './TabReceiptModal'
 
 export type LedgerScope = 'today' | 'unpaid' | 'all'
@@ -98,6 +100,7 @@ export function UnifiedOrdersLedger({
   const [fixingId, setFixingId] = useState<string | null>(null)
   const [payTargetId, setPayTargetId] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [bill, setBill] = useState<{ tab: Tab; lines: TabLine[] } | null>(null)
   const [receipt, setReceipt] = useState<{ tab: Tab; lines: TabLine[]; record: PaymentRecord } | null>(null)
 
   const today = dateToString(new Date())
@@ -264,16 +267,12 @@ export function UnifiedOrdersLedger({
 
   const stepWord = (e: TabEvent, roomLabel: string) =>
     e.kind === 'order'
-      ? 'Ordered'
-      : e.kind === 'served'
-        ? 'Served'
-        : e.kind === 'removed'
-          ? 'Taken off'
-          : e.kind === 'desk'
-            ? 'Sent to front desk'
-            : e.kind === 'room'
-              ? `Sent to ${roomLabel || 'Room'}`
-              : 'Sent back'
+      ? 'Logged'
+      : e.kind === 'removed'
+        ? 'Taken off'
+        : e.kind === 'room'
+          ? `Charged to ${roomLabel || 'Room'}`
+          : 'Updated'
 
   const renderRow = (item: (typeof enriched)[number]) => {
     const { slip, stats, booking, roomLabel, place, lastMethod, lastReceiptRecord } = item
@@ -313,11 +312,14 @@ export function UnifiedOrdersLedger({
       ? stats.positiveLines.map(l => (Number(l.qty) > 1 ? `${l.description} ×${Number(l.qty)}` : l.description)).join(', ')
       : 'Nothing on it'
 
-    // Combine tab_events and paid payment_records chronologically, latest first
+    // Combine tab_events (excluding legacy kitchen/front-desk steps) and paid payment_records chronologically, latest first
     const timeline = isOpen
       ? [
           ...stats.records.map(r => ({ kind: 'paid' as const, at: r.paid_at || at, r })),
-          ...[...steps].reverse().map(e => ({ kind: 'event' as const, at: e.at, e })),
+          ...[...steps]
+            .filter(e => e.kind !== 'served' && e.kind !== 'desk' && e.kind !== 'back')
+            .reverse()
+            .map(e => ({ kind: 'event' as const, at: e.at, e })),
         ].sort((a, b) => b.at.localeCompare(a.at))
       : []
 
@@ -422,6 +424,17 @@ export function UnifiedOrdersLedger({
                     className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-full border border-gold-400 bg-gold-100 hover:bg-gold-300 text-gold-800 text-[13px] font-bold cursor-pointer transition-colors"
                   >
                     Settle at Front Desk →
+                  </button>
+                )}
+
+                {!stats.isRoom && !stats.isPaid && !stats.isPartial && stats.total > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setBill({ tab, lines })}
+                    className="inline-flex items-center gap-1.5 min-h-[44px] px-4 rounded-full border-[1.5px] border-ink-900 bg-ink-900 hover:bg-ink-700 text-white text-[13px] font-bold cursor-pointer transition-colors"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>Print bill</span>
                   </button>
                 )}
 
@@ -680,7 +693,7 @@ export function UnifiedOrdersLedger({
               type="search"
               value={query}
               onChange={e => setQuery(e.target.value)}
-              placeholder="Search OS#, table, room or dish..."
+              placeholder="Search OS#, name, room or dish..."
               aria-label="Search slips"
               className="h-[38px] w-full sm:w-[280px] bg-card border border-paper-300 focus:border-gold-400 rounded-[9px] px-3 text-[13px] text-ink-900 outline-none"
             />
@@ -745,7 +758,7 @@ export function UnifiedOrdersLedger({
                 type="search"
                 value={query}
                 onChange={e => setQuery(e.target.value)}
-                placeholder="Search OS#, table, room or dish..."
+                placeholder="Search OS#, name, room or dish..."
                 aria-label="Search slips"
                 className="h-[38px] w-full sm:w-[260px] bg-card border border-paper-300 focus:border-gold-400 rounded-[9px] px-3 text-[13px] text-ink-900 outline-none"
               />
@@ -806,6 +819,14 @@ export function UnifiedOrdersLedger({
             Show earlier days
           </button>
         </div>
+      )}
+
+      {bill && (
+        <TabBillModal
+          tab={bill.tab}
+          lines={bill.lines}
+          onClose={() => setBill(null)}
+        />
       )}
 
       {receipt && (
